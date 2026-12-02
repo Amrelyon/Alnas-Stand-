@@ -102,6 +102,10 @@ export interface ContentItem {
   description: string;
   sourceType: ContentSourceType;
   category: ContentCategory;
+  country?: string;
+  city?: string;
+  adSlotPrice?: number;
+  adSlotEndAt?: number;
   mediaKind: MediaKind;
   mediaUrl: string;
   deviceFileName: string;
@@ -146,8 +150,9 @@ export interface AdCardItem {
   aliradaSenderUid: string;
   aliradaReceiverUid: string;
   aliradaListenerEvent: string;
+  expiresAt?: number;
   decencyConfirmed: boolean;
-  status: 'active' | 'hidden_by_admin';
+  status: 'active' | 'hidden_by_admin' | 'removed_by_creator';
   createdAt?: unknown;
 }
 

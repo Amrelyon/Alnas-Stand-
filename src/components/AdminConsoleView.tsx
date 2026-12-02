@@ -31,6 +31,7 @@ import {
   DEFAULT_ALIRADA_P2P_TOKEN,
   DEFAULT_ALIRADA_P2P_WIDGET_CODE,
   DEFAULT_ALIRADA_SDK_URL,
+  type AdCardItem,
   type AdminInvite,
   type ModerationReport,
   type PaymentTransaction,
@@ -45,6 +46,7 @@ interface AdminConsoleViewProps {
   currentEmail: string;
   isAdmin: boolean;
   users: PublicUser[];
+  ads?: AdCardItem[];
   platformSettings: PlatformSettings;
 }
 
@@ -53,6 +55,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   currentEmail,
   isAdmin,
   users,
+  ads = [],
   platformSettings,
 }) => {
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
@@ -303,6 +306,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `reports/${report.id}`);
+    }
+  };
+
+  const handleRemoveActiveAd = async (adId: string) => {
+    try {
+      await updateDoc(doc(db, 'ads', adId), {
+        status: 'hidden_by_admin',
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `ads/${adId}`);
     }
   };
 
@@ -753,6 +766,47 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 )}
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* 6. Active Ads Management */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-4">
+        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+          <CreditCard className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+          Active Sponsored Ads ({ads.filter((a) => a.status === 'active').length})
+        </h3>
+        {ads.filter((a) => a.status === 'active').length === 0 ? (
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            No active sponsored ads right now.
+          </p>
+        ) : (
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            {ads
+              .filter((a) => a.status === 'active')
+              .map((ad) => (
+                <div key={ad.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      {ad.title}
+                    </p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-tabular">
+                      By @{ad.advertiserUniqueName} · Amount: ${Number(ad.adPaymentAmount || 0).toFixed(2)}
+                      {Number(ad.expiresAt || 0) > 0
+                        ? ` · Ends: ${new Date(Number(ad.expiresAt)).toLocaleDateString()}`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveActiveAd(ad.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove Ad
+                  </button>
+                </div>
+              ))}
           </div>
         )}
       </section>

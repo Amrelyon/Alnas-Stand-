@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Upload, Youtube, Film, Smartphone, HelpCircle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Upload, Youtube, Film, Smartphone, HelpCircle, CheckCircle2, MapPin, DollarSign } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -15,6 +15,7 @@ import {
   isAccountFrozen,
   isSafeHttpUrl,
   parseYouTubeEmbedUrl,
+  roundCurrency,
 } from '../utils/media';
 
 interface PublishContentViewProps {
@@ -34,6 +35,10 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
   const [description, setDescription] = useState('');
   const [sourceType, setSourceType] = useState<ContentSourceType>('youtube');
   const [category, setCategory] = useState<ContentCategory>('Educational');
+  const [contentCountry, setContentCountry] = useState(currentUser?.country || '');
+  const [contentCity, setContentCity] = useState(currentUser?.city || '');
+  const [adSlotPriceInput, setAdSlotPriceInput] = useState('');
+  const [adSlotEndDate, setAdSlotEndDate] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [deviceFile, setDeviceFile] = useState<File | null>(null);
 
@@ -45,6 +50,13 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (currentUser) {
+      setContentCountry((prev) => prev || currentUser.country || '');
+      setContentCity((prev) => prev || currentUser.city || '');
+    }
+  }, [currentUser]);
 
   if (!currentUser) {
     return (
@@ -110,6 +122,19 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
           .slice(0, 6)
       : [];
 
+    const parsedAdSlotPrice = adSlotPriceInput.trim()
+      ? Math.max(0, roundCurrency(Number(adSlotPriceInput) || 0))
+      : 0;
+    let parsedAdSlotEndAt = 0;
+    if (adSlotEndDate) {
+      const ts = new Date(`${adSlotEndDate}T23:59:59`).getTime();
+      if (!Number.isFinite(ts) || ts <= Date.now()) {
+        setErrorMsg('Ad slot end date must be a future date.');
+        return;
+      }
+      parsedAdSlotEndAt = ts;
+    }
+
     setSubmitting(true);
     try {
       const contentId = generateSafeId('cnt');
@@ -126,6 +151,10 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
         description: description.trim().slice(0, 2000),
         sourceType,
         category,
+        country: contentCountry.trim().slice(0, 80),
+        city: contentCity.trim().slice(0, 80),
+        adSlotPrice: parsedAdSlotPrice,
+        adSlotEndAt: parsedAdSlotEndAt,
         mediaKind,
         mediaUrl: sourceType === 'device_file' ? '' : mediaUrl.trim().slice(0, 1000),
         deviceFileName: deviceFile ? deviceFile.name.slice(0, 240) : '',
@@ -157,6 +186,8 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
       setMediaUrl('');
       setDeviceFile(null);
       setQuizQuestion('');
+      setAdSlotPriceInput('');
+      setAdSlotEndDate('');
       setSuccessMsg('Your content is now live on Alnas Stand.');
       onPublished();
     } catch (err) {
@@ -317,6 +348,57 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
             className="w-full px-3.5 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm"
           />
         </label>
+
+        {/* Area Scope (Country & City) + Optional Ad Slot Price & End Date */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
+            <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+              Content Area Scope (Country &amp; City)
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                value={contentCountry}
+                onChange={(e) => setContentCountry(e.target.value)}
+                maxLength={80}
+                placeholder="Country (e.g. Egypt)"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+              />
+              <input
+                value={contentCity}
+                onChange={(e) => setContentCity(e.target.value)}
+                maxLength={80}
+                placeholder="City (e.g. Cairo)"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
+            <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+              <DollarSign className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+              Ad Card Price &amp; End Date (Optional)
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={adSlotPriceInput}
+                onChange={(e) => setAdSlotPriceInput(e.target.value)}
+                placeholder="Ad Price ($)"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+              />
+              <input
+                type="date"
+                value={adSlotEndDate}
+                onChange={(e) => setAdSlotEndDate(e.target.value)}
+                title="Ad end date specified by creator"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+              />
+            </div>
+          </div>
+        </div>
 
         {/* Optional Quiz Attachment */}
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">

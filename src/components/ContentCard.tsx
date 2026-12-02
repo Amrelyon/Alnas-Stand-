@@ -1,5 +1,5 @@
 import React from 'react';
-import { ThumbsUp, ThumbsDown, Flag, Trophy } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Flag, Trophy, MapPin } from 'lucide-react';
 import { doc, increment, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
@@ -30,6 +30,7 @@ interface ContentCardProps {
   userStances: Map<string, CommentStance>;
   users: PublicUser[];
   currentUser: PublicUser | null;
+  isAdmin: boolean;
   platformSettings: PlatformSettings;
   onRequireSignIn: () => void;
   onNavigateProfile: (uid: string) => void;
@@ -53,6 +54,7 @@ export const ContentCard: React.FC<ContentCardProps> = ({
   userStances,
   users,
   currentUser,
+  isAdmin,
   platformSettings,
   onRequireSignIn,
   onNavigateProfile,
@@ -136,6 +138,20 @@ export const ContentCard: React.FC<ContentCardProps> = ({
               <>
                 <span aria-hidden="true">·</span>
                 <span>{content.category}</span>
+              </>
+            )}
+            {(content.country || creatorProfile?.country || content.city || creatorProfile?.city) && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  {[
+                    content.city || creatorProfile?.city,
+                    content.country || creatorProfile?.country,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
               </>
             )}
             {isTopLiked && (
@@ -231,9 +247,12 @@ export const ContentCard: React.FC<ContentCardProps> = ({
         contentId={content.id}
         contentCreatorUid={content.creatorUid}
         contentCreatorUniqueName={content.creatorUniqueName}
+        contentAdSlotPrice={content.adSlotPrice}
+        contentAdSlotEndAt={content.adSlotEndAt}
         creatorProfile={creatorProfile}
         ads={ads}
         currentUser={currentUser}
+        isAdmin={isAdmin}
         platformSettings={platformSettings}
         onRequireSignIn={onRequireSignIn}
         onReportAd={(ad) =>

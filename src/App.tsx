@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Lock,
+  Globe,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
@@ -113,6 +114,9 @@ function AlnasStandApp() {
     'all' | 'most_liked' | 'youtube' | 'youtube_short' | 'cloud_video' | 'device_file'
   >('all');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ContentCategory>('All');
+  const [areaScope, setAreaScope] = useState<'global' | 'country' | 'city'>('global');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
   const [feedSearch, setFeedSearch] = useState('');
 
   // Report modal state
@@ -367,6 +371,20 @@ function AlnasStandApp() {
     return best?.id || null;
   }, [contents]);
 
+  const availableCountries = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of contents) if (c.country?.trim()) set.add(c.country.trim());
+    for (const u of users) if (u.country?.trim()) set.add(u.country.trim());
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [contents, users]);
+
+  const availableCities = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of contents) if (c.city?.trim()) set.add(c.city.trim());
+    for (const u of users) if (u.city?.trim()) set.add(u.city.trim());
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [contents, users]);
+
   const visibleContents = useMemo(() => {
     let list = [...contents];
     if (focusedContentId) {
@@ -377,6 +395,21 @@ function AlnasStandApp() {
     }
     if (categoryFilter !== 'All') {
       list = list.filter((c) => c.category === categoryFilter);
+    }
+    if (areaScope === 'country' && countryFilter.trim()) {
+      const target = countryFilter.trim().toLowerCase();
+      list = list.filter((c) => {
+        const creator = usersById.get(c.creatorUid);
+        const itemCountry = (c.country || creator?.country || '').trim().toLowerCase();
+        return itemCountry.includes(target);
+      });
+    } else if (areaScope === 'city' && cityFilter.trim()) {
+      const target = cityFilter.trim().toLowerCase();
+      list = list.filter((c) => {
+        const creator = usersById.get(c.creatorUid);
+        const itemCity = (c.city || creator?.city || '').trim().toLowerCase();
+        return itemCity.includes(target);
+      });
     }
     if (feedSearch.trim()) {
       const q = feedSearch.trim().toLowerCase();
@@ -393,7 +426,17 @@ function AlnasStandApp() {
       list.sort((a, b) => b.likesCount - a.likesCount);
     }
     return list;
-  }, [contents, feedFilter, categoryFilter, feedSearch, focusedContentId]);
+  }, [
+    contents,
+    feedFilter,
+    categoryFilter,
+    areaScope,
+    countryFilter,
+    cityFilter,
+    usersById,
+    feedSearch,
+    focusedContentId,
+  ]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -774,25 +817,97 @@ function AlnasStandApp() {
                 </div>
               </div>
 
-              {/* Category Filter Bar */}
-              <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#1C1E22] border border-zinc-200 dark:border-zinc-800 w-fit">
-                {(['All', ...CONTENT_CATEGORIES] as const).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setFocusedContentId(null);
-                      setCategoryFilter(cat);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                      categoryFilter === cat
-                        ? 'bg-[#D4AF37] text-[#141518] font-semibold'
-                        : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {cat === 'All' ? 'All Categories' : cat}
-                  </button>
-                ))}
+              {/* Category & Area Scope Filter Bar */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#1C1E22] border border-zinc-200 dark:border-zinc-800 w-fit">
+                  {(['All', ...CONTENT_CATEGORIES] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setFocusedContentId(null);
+                        setCategoryFilter(cat);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                        categoryFilter === cat
+                          ? 'bg-[#D4AF37] text-[#141518] font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {cat === 'All' ? 'All Categories' : cat}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Area Scope Filter (Global / Country / City) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#1C1E22] border border-zinc-200 dark:border-zinc-800">
+                    <Globe className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53] ml-2 mr-1" />
+                    {(
+                      [
+                        { id: 'global', label: 'Global' },
+                        { id: 'country', label: 'Country' },
+                        { id: 'city', label: 'City' },
+                      ] as const
+                    ).map((scope) => (
+                      <button
+                        key={scope.id}
+                        type="button"
+                        onClick={() => {
+                          setFocusedContentId(null);
+                          setAreaScope(scope.id);
+                          if (scope.id === 'country' && !countryFilter && currentUser?.country) {
+                            setCountryFilter(currentUser.country);
+                          }
+                          if (scope.id === 'city' && !cityFilter && currentUser?.city) {
+                            setCityFilter(currentUser.city);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                          areaScope === scope.id
+                            ? 'bg-[#D4AF37] text-[#141518] font-semibold'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {scope.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {areaScope === 'country' && (
+                    <>
+                      <input
+                        list="alnas-countries-list"
+                        value={countryFilter}
+                        onChange={(e) => setCountryFilter(e.target.value)}
+                        placeholder="Filter by country..."
+                        className="w-40 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] text-xs"
+                      />
+                      <datalist id="alnas-countries-list">
+                        {availableCountries.map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+
+                  {areaScope === 'city' && (
+                    <>
+                      <input
+                        list="alnas-cities-list"
+                        value={cityFilter}
+                        onChange={(e) => setCityFilter(e.target.value)}
+                        placeholder="Filter by city..."
+                        className="w-40 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] text-xs"
+                      />
+                      <datalist id="alnas-cities-list">
+                        {availableCities.map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+                </div>
               </div>
 
               {focusedContentId && (
@@ -840,6 +955,7 @@ function AlnasStandApp() {
                       userStances={userStances}
                       users={users}
                       currentUser={currentUser}
+                      isAdmin={isAdmin}
                       platformSettings={platformSettings}
                       onRequireSignIn={handleSignIn}
                       onNavigateProfile={handleNavigateProfile}
@@ -901,6 +1017,7 @@ function AlnasStandApp() {
               currentEmail={(fbUser?.email || '').toLowerCase()}
               isAdmin={isAdmin}
               users={users}
+              ads={ads}
               platformSettings={platformSettings}
             />
           )}

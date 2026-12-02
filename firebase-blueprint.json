@@ -160,6 +160,10 @@
         "description": { "type": "string", "maxLength": 2000 },
         "sourceType": { "type": "string", "enum": ["youtube", "youtube_short", "cloud_video", "device_file"] },
         "category": { "type": "string", "enum": ["Educational", "Governance", "Entertainment", "Business", "Social"] },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "adSlotPrice": { "type": "number" },
+        "adSlotEndAt": { "type": "number" },
         "mediaKind": { "type": "string", "enum": ["video", "image", "document", "other"] },
         "mediaUrl": { "type": "string", "maxLength": 1000 },
         "deviceFileName": { "type": "string", "maxLength": 240 },
@@ -239,8 +243,9 @@
         "aliradaSenderUid": { "type": "string", "maxLength": 64 },
         "aliradaReceiverUid": { "type": "string", "maxLength": 64 },
         "aliradaListenerEvent": { "type": "string", "maxLength": 500 },
+        "expiresAt": { "type": "number" },
         "decencyConfirmed": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["active", "hidden_by_admin"] },
+        "status": { "type": "string", "enum": ["active", "hidden_by_admin", "removed_by_creator"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [

@@ -8,8 +8,10 @@ import {
   ShieldCheck,
   X,
   Upload,
+  Trash2,
+  Calendar,
 } from 'lucide-react';
-import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   GRACE_DAYS_MS,
@@ -33,9 +35,12 @@ interface AdsCardSliderProps {
   contentId: string;
   contentCreatorUid: string;
   contentCreatorUniqueName: string;
+  contentAdSlotPrice?: number;
+  contentAdSlotEndAt?: number;
   creatorProfile?: PublicUser;
   ads: AdCardItem[];
   currentUser: PublicUser | null;
+  isAdmin?: boolean;
   platformSettings: PlatformSettings;
   onRequireSignIn: () => void;
   onReportAd: (ad: AdCardItem) => void;
@@ -51,9 +56,12 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   contentId,
   contentCreatorUid,
   contentCreatorUniqueName,
+  contentAdSlotPrice,
+  contentAdSlotEndAt,
   creatorProfile,
   ads,
   currentUser,
+  isAdmin = false,
   platformSettings,
   onRequireSignIn,
   onReportAd,
@@ -72,7 +80,14 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   const [paymentLink, setPaymentLink] = useState('');
   const [paymentInfo, setPaymentInfo] = useState('');
   const [invoiceDetails, setInvoiceDetails] = useState('');
-  const [adPaymentAmountInput, setAdPaymentAmountInput] = useState('25');
+  const [adPaymentAmountInput, setAdPaymentAmountInput] = useState(
+    contentAdSlotPrice && contentAdSlotPrice > 0 ? String(contentAdSlotPrice) : '25'
+  );
+  const [adEndDate, setAdEndDate] = useState(
+    contentAdSlotEndAt && contentAdSlotEndAt > Date.now()
+      ? new Date(contentAdSlotEndAt).toISOString().slice(0, 10)
+      : ''
+  );
   const [useAlirada, setUseAlirada] = useState(true);
   const [aliradaSenderUid, setAliradaSenderUid] = useState(currentUser?.aliradaUid || '');
   const [aliradaReceiverUid, setAliradaReceiverUid] = useState(creatorProfile?.aliradaUid || '');
@@ -81,17 +96,26 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   const [decencyConfirmed, setDecencyConfirmed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
-  const safeIndex = ads.length > 0 ? activeIndex % ads.length : 0;
-  const activeAd = ads[safeIndex];
+  const nowTs = Date.now();
+  const visibleAds = ads.filter(
+    (ad) => ad.status === 'active' && (!ad.expiresAt || ad.expiresAt > nowTs)
+  );
+  const safeIndex = visibleAds.length > 0 ? activeIndex % visibleAds.length : 0;
+  const activeAd = visibleAds[safeIndex];
 
   const frozen = isAccountFrozen(currentUser);
   const canPostAds = Boolean(
     currentUser &&
       currentUser.canPostAds &&
-      (!currentUser.blockedUntil || currentUser.blockedUntil <= Date.now()) &&
+      (!currentUser.blockedUntil || currentUser.blockedUntil <= nowTs) &&
       !frozen
   );
+
+  const creatorPrice = Number(contentAdSlotPrice || 0);
+  const creatorEndAt = Number(contentAdSlotEndAt || 0);
+  const creatorSlotExpired = creatorEndAt > 0 && creatorEndAt <= nowTs;
 
   const feePercent = platformSettings.platformFeePercent ?? 20;
   const parsedAdPayment = Math.max(0, roundCurrency(Number(adPaymentAmountInput) || 0));
@@ -102,8 +126,15 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
       onRequireSignIn();
       return;
     }
+    setErrorMsg('');
     if (frozen) {
       setErrorMsg('Your account is frozen until you pay your overdue monthly platform fee.');
+    }
+    if (creatorPrice > 0) {
+      setAdPaymentAmountInput(String(creatorPrice));
+    }
+    if (creatorEndAt > Date.now()) {
+      setAdEndDate(new Date(creatorEndAt).toISOString().slice(0, 10));
     }
     setAliradaSenderUid(currentUser.aliradaUid || '');
     setAliradaReceiverUid(creatorProfile?.aliradaUid || contentCreatorUid);
@@ -114,6 +145,29 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
     setAliradaListenerEvent(summary);
     if (tx?.txId) {
       setAliradaTxId(tx.txId);
+    }
+  };
+
+  const handleRemoveAd = async (ad: AdCardItem) => {
+    if (!currentUser || removingId) return;
+    const isContentCreator = currentUser.uid === contentCreatorUid;
+    const isAdvertiser = currentUser.uid === ad.advertiserUid;
+    if (!isAdmin && !isContentCreator && !isAdvertiser) return;
+
+    setRemovingId(ad.id);
+    try {
+      if (isAdmin) {
+        await updateDoc(doc(db, 'ads', ad.id), { status: 'hidden_by_admin' });
+      } else if (isContentCreator) {
+        await updateDoc(doc(db, 'ads', ad.id), { status: 'removed_by_creator' });
+      } else {
+        await deleteDoc(doc(db, 'ads', ad.id));
+      }
+      setActiveIndex(0);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `ads/${ad.id}`);
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -130,6 +184,32 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
     if (!canPostAds) {
       setErrorMsg('Your account is currently restricted from posting ads.');
       return;
+    }
+
+    if (creatorSlotExpired) {
+      setErrorMsg('The creator-specified ad end date for this video has passed.');
+      return;
+    }
+
+    if (creatorPrice > 0 && parsedAdPayment < creatorPrice) {
+      setErrorMsg(`Minimum ad payment set by creator is $${creatorPrice.toFixed(2)}.`);
+      return;
+    }
+
+    let parsedExpiresAt = 0;
+    if (adEndDate) {
+      const ts = new Date(`${adEndDate}T23:59:59`).getTime();
+      if (!Number.isFinite(ts) || ts <= Date.now()) {
+        setErrorMsg('Ad end date must be a future date.');
+        return;
+      }
+      if (creatorEndAt > 0 && ts > creatorEndAt) {
+        setErrorMsg(`Ad end date cannot exceed the creator's limit (${new Date(creatorEndAt).toLocaleDateString()}).`);
+        return;
+      }
+      parsedExpiresAt = ts;
+    } else if (creatorEndAt > 0) {
+      parsedExpiresAt = creatorEndAt;
     }
 
     if (!decencyConfirmed) {
@@ -202,6 +282,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
         aliradaSenderUid: useAlirada ? aliradaSenderUid.trim().slice(0, 64) : '',
         aliradaReceiverUid: useAlirada ? aliradaReceiverUid.trim().slice(0, 64) : '',
         aliradaListenerEvent: useAlirada ? aliradaListenerEvent.trim().slice(0, 500) : '',
+        expiresAt: parsedExpiresAt,
         decencyConfirmed: true,
         status: 'active',
         createdAt: serverTimestamp(),
@@ -257,7 +338,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
       setPaymentLink('');
       setPaymentInfo('');
       setInvoiceDetails('');
-      setAdPaymentAmountInput('25');
+      setAdPaymentAmountInput(creatorPrice > 0 ? String(creatorPrice) : '25');
       setAliradaTxId('');
       setAliradaListenerEvent('');
       setDecencyConfirmed(false);
@@ -269,24 +350,50 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
     }
   };
 
+  const canRemoveActiveAd = Boolean(
+    activeAd &&
+      currentUser &&
+      (isAdmin ||
+        currentUser.uid === contentCreatorUid ||
+        currentUser.uid === activeAd.advertiserUid)
+  );
+
   return (
     <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#181A1E] p-4 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
           <span className="font-semibold text-zinc-800 dark:text-zinc-200">Sponsored Ads Card</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono-tabular">
-            {ads.length > 0 ? `Slide ${safeIndex + 1} of ${ads.length}` : 'Open Slot'}
+            {visibleAds.length > 0 ? `Slide ${safeIndex + 1} of ${visibleAds.length}` : 'Open Slot'}
           </span>
+          {creatorPrice > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular text-[#B48612] dark:text-[#E2BE53]">
+                Min ${creatorPrice.toFixed(2)}
+              </span>
+            </>
+          )}
+          {creatorEndAt > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">
+                {creatorSlotExpired
+                  ? 'Slot Ended'
+                  : `Until ${new Date(creatorEndAt).toLocaleDateString()}`}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
-          {ads.length > 1 && (
+          {visibleAds.length > 1 && (
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 aria-label="Previous ad"
-                onClick={() => setActiveIndex((prev) => (prev - 1 + ads.length) % ads.length)}
+                onClick={() => setActiveIndex((prev) => (prev - 1 + visibleAds.length) % visibleAds.length)}
                 className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:border-[#D4AF37] transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -294,7 +401,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
               <button
                 type="button"
                 aria-label="Next ad"
-                onClick={() => setActiveIndex((prev) => (prev + 1) % ads.length)}
+                onClick={() => setActiveIndex((prev) => (prev + 1) % visibleAds.length)}
                 className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:border-[#D4AF37] transition-colors"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -304,7 +411,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
 
           <button
             type="button"
-            disabled={Boolean(currentUser && !canPostAds)}
+            disabled={Boolean((currentUser && !canPostAds) || creatorSlotExpired)}
             onClick={handleOpenAdd}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-50 text-[#141518] text-xs font-semibold transition-colors whitespace-nowrap"
           >
@@ -343,14 +450,28 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
               <h4 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {activeAd.title}
               </h4>
-              <button
-                type="button"
-                onClick={() => onReportAd(activeAd)}
-                title="Report ad"
-                className="text-zinc-400 hover:text-rose-500 transition-colors p-1 shrink-0"
-              >
-                <Flag className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {canRemoveActiveAd && (
+                  <button
+                    type="button"
+                    disabled={removingId === activeAd.id}
+                    onClick={() => handleRemoveAd(activeAd)}
+                    title="Remove ad"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-[11px] font-medium transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    {removingId === activeAd.id ? 'Removing...' : 'Remove Ad'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onReportAd(activeAd)}
+                  title="Report ad"
+                  className="text-zinc-400 hover:text-rose-500 transition-colors p-1 shrink-0"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -363,6 +484,15 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                   <span className="font-mono-tabular text-[#B48612] dark:text-[#E2BE53]">
                     Ad Payment: ${Number(activeAd.adPaymentAmount).toFixed(2)} (Fee: $
                     {Number(activeAd.calculatedPlatformFee || 0).toFixed(2)})
+                  </span>
+                </>
+              )}
+              {Number(activeAd.expiresAt || 0) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-mono-tabular">
+                    <Calendar className="w-3 h-3" />
+                    Ends: {new Date(Number(activeAd.expiresAt)).toLocaleDateString()}
                   </span>
                 </>
               )}
@@ -390,7 +520,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
         <div className="py-4 px-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-lg">
           <div className="space-y-0.5">
             <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              No ads attached to this video yet
+              No active ads attached to this video
             </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Add a video or image ad with P2P payment, invoice details, and decency compliance.
@@ -492,18 +622,31 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                    Ad Payment Amount ($)
+                    Ad Payment Amount ($){creatorPrice > 0 ? ` · Min $${creatorPrice.toFixed(2)}` : ''}
                   </span>
                   <input
                     required
                     type="number"
-                    min="0"
+                    min={creatorPrice > 0 ? creatorPrice : 0}
                     step="0.01"
                     value={adPaymentAmountInput}
                     onChange={(e) => setAdPaymentAmountInput(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                    Ad End Date{creatorEndAt > 0 ? ` · Max ${new Date(creatorEndAt).toLocaleDateString()}` : ' (Optional)'}
+                  </span>
+                  <input
+                    type="date"
+                    value={adEndDate}
+                    max={creatorEndAt > 0 ? new Date(creatorEndAt).toISOString().slice(0, 10) : undefined}
+                    onChange={(e) => setAdEndDate(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
                   />
                 </label>

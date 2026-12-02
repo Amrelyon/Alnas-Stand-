@@ -198,7 +198,8 @@ service cloud.firestore {
         'interactionsCount', 'responsesCount', 'status', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'id', 'creatorUid', 'creatorUniqueName', 'creatorDisplayName', 'title', 'description',
-        'sourceType', 'category', 'mediaKind', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'deviceFileSize',
+        'sourceType', 'category', 'country', 'city', 'adSlotPrice', 'adSlotEndAt',
+        'mediaKind', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'deviceFileSize',
         'quizQuestion', 'quizOptions', 'quizCorrectIndex', 'likesCount', 'dislikesCount',
         'interactionsCount', 'responsesCount', 'status', 'createdAt', 'updatedAt'
       ]) &&
@@ -210,6 +211,10 @@ service cloud.firestore {
       data.description is string && data.description.size() <= 2000 &&
       data.sourceType in ['youtube', 'youtube_short', 'cloud_video', 'device_file'] &&
       data.category in ['Educational', 'Governance', 'Entertainment', 'Business', 'Social'] &&
+      (!('country' in data) || (data.country is string && data.country.size() <= 80)) &&
+      (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+      (!('adSlotPrice' in data) || (data.adSlotPrice is number && data.adSlotPrice >= 0)) &&
+      (!('adSlotEndAt' in data) || (data.adSlotEndAt is number && data.adSlotEndAt >= 0)) &&
       data.mediaKind in ['video', 'image', 'document', 'other'] &&
       data.mediaUrl is string && data.mediaUrl.size() <= 1000 &&
       data.deviceFileName is string && data.deviceFileName.size() <= 240 &&
@@ -252,7 +257,7 @@ service cloud.firestore {
         'mediaType', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'paymentLink',
         'paymentInfo', 'invoiceDetails', 'adPaymentAmount', 'calculatedPlatformFee', 'aliradaTxId',
         'aliradaSenderUid', 'aliradaReceiverUid',
-        'aliradaListenerEvent', 'decencyConfirmed', 'status', 'createdAt'
+        'aliradaListenerEvent', 'expiresAt', 'decencyConfirmed', 'status', 'createdAt'
       ]) &&
       data.id is string && data.id == adId &&
       isValidId(data.contentId) &&
@@ -274,8 +279,9 @@ service cloud.firestore {
       data.aliradaSenderUid is string && data.aliradaSenderUid.size() <= 64 &&
       data.aliradaReceiverUid is string && data.aliradaReceiverUid.size() <= 64 &&
       data.aliradaListenerEvent is string && data.aliradaListenerEvent.size() <= 500 &&
+      (!('expiresAt' in data) || (data.expiresAt is number && data.expiresAt >= 0)) &&
       data.decencyConfirmed == true &&
-      data.status in ['active', 'hidden_by_admin'] &&
+      data.status in ['active', 'hidden_by_admin', 'removed_by_creator'] &&
       data.createdAt is timestamp;
     }
 
@@ -642,7 +648,8 @@ service cloud.firestore {
             userNotBlocked(request.auth.uid) &&
             userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'category', 'mediaUrl', 'deviceFileName', 'deviceFileMime',
+              'title', 'description', 'category', 'country', 'city', 'adSlotPrice', 'adSlotEndAt',
+              'mediaUrl', 'deviceFileName', 'deviceFileMime',
               'deviceFileSize', 'quizQuestion', 'quizOptions', 'quizCorrectIndex', 'updatedAt'
             ])
           ) ||
@@ -715,15 +722,23 @@ service cloud.firestore {
         incoming().createdAt == request.time;
 
       allow update: if isValidId(adId) &&
-        isAdmin() &&
+        isVerified() &&
         isValidAd(incoming(), adId) &&
         incoming().id == existing().id &&
         incoming().contentId == existing().contentId &&
         incoming().advertiserUid == existing().advertiserUid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']) && (
+          isAdmin() ||
+          (isOwner(get(/databases/$(database)/documents/contents/$(existing().contentId)).data.creatorUid) &&
+            incoming().status == 'removed_by_creator')
+        );
 
-      allow delete: if isValidId(adId) && (isAdmin() || isOwner(existing().advertiserUid));
+      allow delete: if isValidId(adId) && (
+        isAdmin() ||
+        isOwner(existing().advertiserUid) ||
+        isOwner(get(/databases/$(database)/documents/contents/$(existing().contentId)).data.creatorUid)
+      );
     }
 
     // 9. Comments & Creator Replies
