@@ -34,8 +34,10 @@ import {
 import {
   auth,
   db,
+  firebaseInitError,
   handleFirestoreError,
   isBootstrappedAdminEmail,
+  isFirebaseConfigured,
   OperationType,
   signInWithGoogle,
   signOutUser,
@@ -155,6 +157,11 @@ function AlnasStandApp() {
 
   // Auth listener & profile provisioning
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth || !db) {
+      setIsAdmin(false);
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
       if (user) {
@@ -251,7 +258,7 @@ function AlnasStandApp() {
 
   // Subscribe to public collections
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || !isFirebaseConfigured || !db) return;
 
     const unsubUsers = onSnapshot(
       query(collection(db, 'users_public'), where('uniqueName', '>', '')),
@@ -310,7 +317,7 @@ function AlnasStandApp() {
 
   // Subscribe to signed-in user's votes and stances
   useEffect(() => {
-    if (!fbUser) {
+    if (!fbUser || !isFirebaseConfigured || !db) {
       setUserVotes(new Map());
       setUserStances(new Map());
       return;
@@ -696,6 +703,18 @@ function AlnasStandApp() {
       {/* Main Content Area */}
       <main className={`${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'} pb-24 lg:pb-12 transition-all duration-200`}>
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {(!isFirebaseConfigured || firebaseInitError) && (
+            <div className="rounded-2xl border border-[#D4AF37]/50 bg-amber-50/60 dark:bg-[#1C1E22] p-4 space-y-1">
+              <p className="text-sm font-semibold text-[#B48612] dark:text-[#E2BE53]">
+                Firebase Web Configuration Needed on This Host
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                {firebaseInitError ||
+                  'Add VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_APP_ID, and VITE_FIREBASE_DATABASE_ID in your GitHub Repository Secrets and re-run the deployment workflow to enable Google Sign-In and live database sync.'}
+              </p>
+            </div>
+          )}
+
           {authError && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between">
               <span>{authError}</span>
