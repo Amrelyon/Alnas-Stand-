@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Upload, Youtube, Film, Smartphone, HelpCircle, CheckCircle2, MapPin, DollarSign } from 'lucide-react';
+import { Upload, Youtube, Film, Smartphone, HelpCircle, CheckCircle2, MapPin, DollarSign, Award } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -46,6 +46,14 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
   const [quizQuestion, setQuizQuestion] = useState('');
   const [quizOptionsText, setQuizOptionsText] = useState('Option A\nOption B\nOption C');
   const [quizCorrectIndex, setQuizCorrectIndex] = useState(0);
+
+  const [includeRewardsConfig, setIncludeRewardsConfig] = useState(false);
+  const [evaluationCriteria, setEvaluationCriteria] = useState('');
+  const [rewardConfigText, setRewardConfigText] = useState('');
+  const [certificateConfigTitle, setCertificateConfigTitle] = useState('');
+  const [pointsConfigInput, setPointsConfigInput] = useState('');
+  const [badgeConfig, setBadgeConfig] = useState('');
+  const [cashRewardConfig, setCashRewardConfig] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -166,6 +174,17 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
           includeQuiz && parsedQuizOptions.length > 0
             ? Math.min(Math.max(quizCorrectIndex, 0), parsedQuizOptions.length - 1)
             : -1,
+        evaluationCriteria: includeRewardsConfig ? evaluationCriteria.trim().slice(0, 1000) : '',
+        rewardConfigText: includeRewardsConfig ? rewardConfigText.trim().slice(0, 300) : '',
+        certificateConfigTitle: includeRewardsConfig
+          ? certificateConfigTitle.trim().slice(0, 160)
+          : '',
+        pointsConfig:
+          includeRewardsConfig && pointsConfigInput.trim()
+            ? Math.max(0, Math.round(Number(pointsConfigInput) || 0))
+            : 0,
+        badgeConfig: includeRewardsConfig ? badgeConfig.trim().slice(0, 100) : '',
+        cashRewardConfig: includeRewardsConfig ? cashRewardConfig.trim().slice(0, 80) : '',
         likesCount: 0,
         dislikesCount: 0,
         interactionsCount: 0,
@@ -188,6 +207,13 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
       setQuizQuestion('');
       setAdSlotPriceInput('');
       setAdSlotEndDate('');
+      setEvaluationCriteria('');
+      setRewardConfigText('');
+      setCertificateConfigTitle('');
+      setPointsConfigInput('');
+      setBadgeConfig('');
+      setCashRewardConfig('');
+      setIncludeRewardsConfig(false);
       setSuccessMsg('Your content is now live on Alnas Stand.');
       onPublished();
     } catch (err) {
@@ -409,40 +435,105 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
               onChange={(e) => setIncludeQuiz(e.target.checked)}
               className="accent-[#D4AF37]"
             />
-            <HelpCircle className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
-            Attach Interactive Quiz for Viewers
-          </label>
+              <HelpCircle className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+              Attach Interactive Quiz / Poll for Viewers
+            </label>
 
-          {includeQuiz && (
-            <div className="space-y-3 pt-1">
-              <input
-                value={quizQuestion}
-                onChange={(e) => setQuizQuestion(e.target.value)}
-                maxLength={300}
-                placeholder="Quiz question for your Interact tab"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-sm"
-              />
-              <textarea
-                rows={3}
-                value={quizOptionsText}
-                onChange={(e) => setQuizOptionsText(e.target.value)}
-                placeholder="One option per line (up to 6 options)"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
-              />
-              <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
-                <span>Correct Option Index (0-based):</span>
+            {includeQuiz && (
+              <div className="space-y-3 pt-1">
                 <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  value={quizCorrectIndex}
-                  onChange={(e) => setQuizCorrectIndex(Number(e.target.value))}
-                  className="w-20 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] font-mono-tabular"
+                  value={quizQuestion}
+                  onChange={(e) => setQuizQuestion(e.target.value)}
+                  maxLength={300}
+                  placeholder="Quiz or poll question for your Interact tab"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-sm"
                 />
-              </label>
-            </div>
-          )}
-        </div>
+                <textarea
+                  rows={3}
+                  value={quizOptionsText}
+                  onChange={(e) => setQuizOptionsText(e.target.value)}
+                  placeholder="One option per line (up to 6 options)"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                />
+                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                  <span>Correct Option Index (-1 for open poll, 0-based for quiz):</span>
+                  <input
+                    type="number"
+                    min={-1}
+                    max={5}
+                    value={quizCorrectIndex}
+                    onChange={(e) => setQuizCorrectIndex(Number(e.target.value))}
+                    className="w-20 px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] font-mono-tabular"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Optional Evaluation Criteria, Rewards, Certificates, Points, Badges & Cash Rewards */}
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeRewardsConfig}
+                onChange={(e) => setIncludeRewardsConfig(e.target.checked)}
+                className="accent-[#D4AF37]"
+              />
+              <Award className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+              Define Response Evaluation Criteria, Rewards, Certificates &amp; Badges (Optional)
+            </label>
+
+            {includeRewardsConfig && (
+              <div className="space-y-3 pt-1">
+                <textarea
+                  rows={2}
+                  value={evaluationCriteria}
+                  onChange={(e) => setEvaluationCriteria(e.target.value)}
+                  maxLength={1000}
+                  placeholder="Evaluation criteria (how responses will be scored or selected)"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    value={rewardConfigText}
+                    onChange={(e) => setRewardConfigText(e.target.value)}
+                    maxLength={300}
+                    placeholder="Reward summary (e.g. Top 3 Featured)"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                  />
+                  <input
+                    value={certificateConfigTitle}
+                    onChange={(e) => setCertificateConfigTitle(e.target.value)}
+                    maxLength={160}
+                    placeholder="Default certificate title"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={pointsConfigInput}
+                    onChange={(e) => setPointsConfigInput(e.target.value)}
+                    placeholder="Points reward (e.g. 100)"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+                  />
+                  <input
+                    value={badgeConfig}
+                    onChange={(e) => setBadgeConfig(e.target.value)}
+                    maxLength={100}
+                    placeholder="Badge title (e.g. Gold Contributor)"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                  />
+                  <input
+                    value={cashRewardConfig}
+                    onChange={(e) => setCashRewardConfig(e.target.value)}
+                    maxLength={80}
+                    placeholder="Cash reward (e.g. $50 Prize)"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs sm:col-span-2"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
         {errorMsg && <p className="text-xs text-rose-500 font-medium">{errorMsg}</p>}
         {successMsg && (

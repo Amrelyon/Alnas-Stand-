@@ -73,6 +73,9 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             <strong className="text-zinc-900 dark:text-zinc-100">{record.contentTitle}</strong>
             {record.evaluationScore ? ` · Evaluation: ${record.evaluationScore}` : ''}
             {record.rewardText ? ` · Reward: ${record.rewardText}` : ''}
+            {record.pointsAwarded ? ` · ${record.pointsAwarded} pts` : ''}
+            {record.badgeAwarded ? ` · Badge: ${record.badgeAwarded}` : ''}
+            {record.cashRewardAwarded ? ` · Cash: ${record.cashRewardAwarded}` : ''}
           </p>
 
           {record.evaluationText && (

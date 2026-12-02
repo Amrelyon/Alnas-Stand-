@@ -9,9 +9,11 @@ import type {
   ContentItem,
   ContentVote,
   InteractionRecord,
+  InteractionVote,
   PlatformSettings,
   PublicUser,
 } from '../types';
+import type { ResolvedDeviceFileState } from '../hooks/usePresence';
 import { isAccountFrozen } from '../utils/media';
 import { DeviceMediaFrame } from './DeviceMediaFrame';
 import { AdsCardSlider } from './AdsCardSlider';
@@ -28,7 +30,9 @@ interface ContentCardProps {
   interactions: InteractionRecord[];
   userVote: ContentVote | undefined;
   userStances: Map<string, CommentStance>;
+  userInteractionVotes: Map<string, InteractionVote>;
   users: PublicUser[];
+  usersById: Map<string, PublicUser>;
   currentUser: PublicUser | null;
   isAdmin: boolean;
   platformSettings: PlatformSettings;
@@ -39,8 +43,13 @@ interface ContentCardProps {
   resolveDeviceFileState: (
     resourceKey: string,
     ownerUid: string
-  ) => { online: boolean; previewUrl: string | null; fileName: string; mimeType: string };
-  requestRemoteFile: (resourceKey: string) => void;
+  ) => Partial<ResolvedDeviceFileState> & {
+    online: boolean;
+    previewUrl: string | null;
+    fileName: string;
+    mimeType: string;
+  };
+  requestRemoteFile: (resourceKey: string, force?: boolean) => void;
 }
 
 export const ContentCard: React.FC<ContentCardProps> = ({
@@ -52,7 +61,9 @@ export const ContentCard: React.FC<ContentCardProps> = ({
   interactions,
   userVote,
   userStances,
+  userInteractionVotes,
   users,
+  usersById,
   currentUser,
   isAdmin,
   platformSettings,
@@ -203,6 +214,7 @@ export const ContentCard: React.FC<ContentCardProps> = ({
         deviceFileSize={content.deviceFileSize}
         resolveDeviceFileState={resolveDeviceFileState}
         requestRemoteFile={requestRemoteFile}
+        registerLocalFile={registerLocalFile}
       />
 
       {/* Changeable Like / Dislike Bar */}
@@ -273,8 +285,13 @@ export const ContentCard: React.FC<ContentCardProps> = ({
         content={content}
         creatorProfile={creatorProfile}
         interactions={interactions}
+        userVote={userVote}
+        userInteractionVotes={userInteractionVotes}
+        users={users}
+        usersById={usersById}
         currentUser={currentUser}
         platformSettings={platformSettings}
+        onVoteContent={handleVote}
         onRequireSignIn={onRequireSignIn}
         onNavigateProfile={onNavigateProfile}
         registerLocalFile={registerLocalFile}

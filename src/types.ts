@@ -76,7 +76,7 @@ export interface PlatformSettings {
 }
 
 export type ContentSourceType = 'youtube' | 'youtube_short' | 'cloud_video' | 'device_file';
-export type MediaKind = 'video' | 'image' | 'document' | 'other';
+export type MediaKind = 'video' | 'image' | 'audio' | 'document' | 'other';
 
 export type ContentCategory =
   | 'Educational'
@@ -114,6 +114,12 @@ export interface ContentItem {
   quizQuestion: string;
   quizOptions: string[];
   quizCorrectIndex: number;
+  evaluationCriteria?: string;
+  rewardConfigText?: string;
+  certificateConfigTitle?: string;
+  pointsConfig?: number;
+  badgeConfig?: string;
+  cashRewardConfig?: string;
   likesCount: number;
   dislikesCount: number;
   interactionsCount: number;
@@ -179,13 +185,20 @@ export interface CommentStance {
 
 export type InteractionKind =
   | 'quiz'
+  | 'poll'
+  | 'qa'
   | 'comment'
   | 'respond_video'
-  | 'rating'
-  | 'payment'
-  | 'location'
+  | 'audio'
+  | 'image'
+  | 'document'
   | 'site'
-  | 'document';
+  | 'location'
+  | 'payment'
+  | 'project_service'
+  | 'rating';
+
+export type InteractionStatus = 'pending' | 'approved' | 'rejected';
 
 export type PaymentMethodKind = 'none' | 'link' | 'alirada_dealing' | 'alirada_platform';
 
@@ -199,6 +212,9 @@ export interface InteractionRecord {
   responderDisplayName: string;
   kind: InteractionKind;
   summaryText: string;
+  taggedUniqueNames?: string[];
+  responderCountry?: string;
+  responderCity?: string;
   ratingValue: number;
   quizAnswerIndex: number;
   quizIsCorrect: boolean;
@@ -211,15 +227,41 @@ export interface InteractionRecord {
   aliradaSenderUid: string;
   aliradaReceiverUid: string;
   aliradaListenerEvent: string;
+  status?: InteractionStatus;
+  pinnedByCreator?: boolean;
+  isWinner?: boolean;
   outlinedByCreator: boolean;
   evaluationText: string;
   evaluationScore: string;
   rewardText: string;
+  pointsAwarded?: number;
+  badgeAwarded?: string;
+  cashRewardAwarded?: string;
+  communityRatingSum?: number;
+  communityRatingCount?: number;
+  agreesCount?: number;
+  disagreesCount?: number;
+  aiEvaluationText?: string;
+  aiEvaluationScore?: string;
   certificateIssued: boolean;
   certificateCode: string;
   certificateTitle: string;
   createdAt?: unknown;
   evaluatedAt?: unknown;
+}
+
+export interface InteractionVote {
+  interactionId: string;
+  uid: string;
+  rating: number;
+  stance: '' | 'agree' | 'disagree';
+}
+
+export interface PresenceRecord {
+  uid: string;
+  online: boolean;
+  resourceKeys: string[];
+  updatedAtMs: number;
 }
 
 export interface ModerationReport {

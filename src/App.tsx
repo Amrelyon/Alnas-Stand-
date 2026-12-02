@@ -58,6 +58,7 @@ import {
   type ContentItem,
   type ContentVote,
   type InteractionRecord,
+  type InteractionVote,
   type NavView,
   type PlatformSettings,
   type PublicUser,
@@ -110,6 +111,7 @@ function AlnasStandApp() {
   const [interactions, setInteractions] = useState<InteractionRecord[]>([]);
   const [userVotes, setUserVotes] = useState<Map<string, ContentVote>>(new Map());
   const [userStances, setUserStances] = useState<Map<string, CommentStance>>(new Map());
+  const [userInteractionVotes, setUserInteractionVotes] = useState<Map<string, InteractionVote>>(new Map());
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
 
   const [feedFilter, setFeedFilter] = useState<
@@ -315,11 +317,12 @@ function AlnasStandApp() {
     };
   }, [authReady]);
 
-  // Subscribe to signed-in user's votes and stances
+  // Subscribe to signed-in user's votes, comment stances, and interaction votes
   useEffect(() => {
     if (!fbUser || !isFirebaseConfigured || !db) {
       setUserVotes(new Map());
       setUserStances(new Map());
+      setUserInteractionVotes(new Map());
       return;
     }
 
@@ -349,9 +352,23 @@ function AlnasStandApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'comment_stances')
     );
 
+    const unsubInteractionVotes = onSnapshot(
+      query(collection(db, 'interaction_votes'), where('uid', '==', fbUser.uid)),
+      (snap) => {
+        const map = new Map<string, InteractionVote>();
+        for (const d of snap.docs) {
+          const iv = d.data() as InteractionVote;
+          map.set(iv.interactionId, iv);
+        }
+        setUserInteractionVotes(map);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'interaction_votes')
+    );
+
     return () => {
       unsubVotes();
       unsubStances();
+      unsubInteractionVotes();
     };
   }, [fbUser]);
 
@@ -972,7 +989,9 @@ function AlnasStandApp() {
                       interactions={interactions.filter((i) => i.contentId === item.id)}
                       userVote={userVotes.get(item.id)}
                       userStances={userStances}
+                      userInteractionVotes={userInteractionVotes}
                       users={users}
+                      usersById={usersById}
                       currentUser={currentUser}
                       isAdmin={isAdmin}
                       platformSettings={platformSettings}

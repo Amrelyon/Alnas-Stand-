@@ -46,9 +46,10 @@ export function isSafeHttpUrl(url: string): boolean {
   }
 }
 
-export function inferMediaKindFromFile(file: File): 'video' | 'image' | 'document' | 'other' {
+export function inferMediaKindFromFile(file: File): 'video' | 'image' | 'audio' | 'document' | 'other' {
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('image/')) return 'image';
+  if (file.type.startsWith('audio/')) return 'audio';
   if (
     file.type.includes('pdf') ||
     file.type.includes('text') ||

@@ -200,8 +200,10 @@ service cloud.firestore {
         'id', 'creatorUid', 'creatorUniqueName', 'creatorDisplayName', 'title', 'description',
         'sourceType', 'category', 'country', 'city', 'adSlotPrice', 'adSlotEndAt',
         'mediaKind', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'deviceFileSize',
-        'quizQuestion', 'quizOptions', 'quizCorrectIndex', 'likesCount', 'dislikesCount',
-        'interactionsCount', 'responsesCount', 'status', 'createdAt', 'updatedAt'
+        'quizQuestion', 'quizOptions', 'quizCorrectIndex',
+        'evaluationCriteria', 'rewardConfigText', 'certificateConfigTitle',
+        'pointsConfig', 'badgeConfig', 'cashRewardConfig',
+        'likesCount', 'dislikesCount', 'interactionsCount', 'responsesCount', 'status', 'createdAt', 'updatedAt'
       ]) &&
       data.id is string && data.id == contentId &&
       data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
@@ -215,7 +217,7 @@ service cloud.firestore {
       (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
       (!('adSlotPrice' in data) || (data.adSlotPrice is number && data.adSlotPrice >= 0)) &&
       (!('adSlotEndAt' in data) || (data.adSlotEndAt is number && data.adSlotEndAt >= 0)) &&
-      data.mediaKind in ['video', 'image', 'document', 'other'] &&
+      data.mediaKind in ['video', 'image', 'audio', 'document', 'other'] &&
       data.mediaUrl is string && data.mediaUrl.size() <= 1000 &&
       data.deviceFileName is string && data.deviceFileName.size() <= 240 &&
       data.deviceFileMime is string && data.deviceFileMime.size() <= 120 &&
@@ -224,6 +226,12 @@ service cloud.firestore {
       data.quizOptions is list && data.quizOptions.size() <= 6 &&
       (data.quizOptions.size() == 0 || (data.quizOptions[0] is string && data.quizOptions[0].size() <= 160)) &&
       data.quizCorrectIndex is number && data.quizCorrectIndex >= -1 && data.quizCorrectIndex <= 5 &&
+      (!('evaluationCriteria' in data) || (data.evaluationCriteria is string && data.evaluationCriteria.size() <= 1000)) &&
+      (!('rewardConfigText' in data) || (data.rewardConfigText is string && data.rewardConfigText.size() <= 300)) &&
+      (!('certificateConfigTitle' in data) || (data.certificateConfigTitle is string && data.certificateConfigTitle.size() <= 160)) &&
+      (!('pointsConfig' in data) || (data.pointsConfig is number && data.pointsConfig >= 0)) &&
+      (!('badgeConfig' in data) || (data.badgeConfig is string && data.badgeConfig.size() <= 100)) &&
+      (!('cashRewardConfig' in data) || (data.cashRewardConfig is string && data.cashRewardConfig.size() <= 80)) &&
       data.likesCount is number && data.likesCount >= 0 &&
       data.dislikesCount is number && data.dislikesCount >= 0 &&
       data.interactionsCount is number && data.interactionsCount >= 0 &&
@@ -332,10 +340,15 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'id', 'contentId', 'contentTitle', 'creatorUid', 'responderUid',
         'responderUniqueName', 'responderDisplayName', 'kind', 'summaryText',
+        'taggedUniqueNames', 'responderCountry', 'responderCity',
         'ratingValue', 'quizAnswerIndex', 'quizIsCorrect', 'mediaUrl',
         'deviceFileName', 'deviceFileMime', 'locationText', 'paymentMethod',
         'paymentAmount', 'aliradaSenderUid', 'aliradaReceiverUid', 'aliradaListenerEvent',
+        'status', 'pinnedByCreator', 'isWinner',
         'outlinedByCreator', 'evaluationText', 'evaluationScore', 'rewardText',
+        'pointsAwarded', 'badgeAwarded', 'cashRewardAwarded',
+        'communityRatingSum', 'communityRatingCount', 'agreesCount', 'disagreesCount',
+        'aiEvaluationText', 'aiEvaluationScore',
         'certificateIssued', 'certificateCode', 'certificateTitle', 'createdAt', 'evaluatedAt'
       ]) &&
       data.id is string && data.id == interactionId &&
@@ -345,8 +358,17 @@ service cloud.firestore {
       data.responderUid is string && data.responderUid.size() >= 1 && data.responderUid.size() <= 128 &&
       isValidUniqueName(data.responderUniqueName) &&
       data.responderDisplayName is string && data.responderDisplayName.size() >= 1 && data.responderDisplayName.size() <= 80 &&
-      data.kind in ['quiz', 'comment', 'respond_video', 'rating', 'payment', 'location', 'site', 'document'] &&
+      data.kind in [
+        'quiz', 'poll', 'qa', 'comment', 'respond_video', 'audio', 'image',
+        'document', 'site', 'location', 'payment', 'project_service', 'rating'
+      ] &&
       data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 1500 &&
+      (!('taggedUniqueNames' in data) || (
+        data.taggedUniqueNames is list && data.taggedUniqueNames.size() <= 10 &&
+        (data.taggedUniqueNames.size() == 0 || (data.taggedUniqueNames[0] is string && data.taggedUniqueNames[0].size() <= 30))
+      )) &&
+      (!('responderCountry' in data) || (data.responderCountry is string && data.responderCountry.size() <= 80)) &&
+      (!('responderCity' in data) || (data.responderCity is string && data.responderCity.size() <= 80)) &&
       data.ratingValue is number && data.ratingValue >= 0 && data.ratingValue <= 5 &&
       data.quizAnswerIndex is number && data.quizAnswerIndex >= -1 && data.quizAnswerIndex <= 10 &&
       data.quizIsCorrect is bool &&
@@ -359,15 +381,49 @@ service cloud.firestore {
       data.aliradaSenderUid is string && data.aliradaSenderUid.size() <= 64 &&
       data.aliradaReceiverUid is string && data.aliradaReceiverUid.size() <= 64 &&
       data.aliradaListenerEvent is string && data.aliradaListenerEvent.size() <= 500 &&
+      (!('status' in data) || data.status in ['pending', 'approved', 'rejected']) &&
+      (!('pinnedByCreator' in data) || data.pinnedByCreator is bool) &&
+      (!('isWinner' in data) || data.isWinner is bool) &&
       data.outlinedByCreator is bool &&
       data.evaluationText is string && data.evaluationText.size() <= 800 &&
       data.evaluationScore is string && data.evaluationScore.size() <= 50 &&
       data.rewardText is string && data.rewardText.size() <= 200 &&
+      (!('pointsAwarded' in data) || (data.pointsAwarded is number && data.pointsAwarded >= 0)) &&
+      (!('badgeAwarded' in data) || (data.badgeAwarded is string && data.badgeAwarded.size() <= 100)) &&
+      (!('cashRewardAwarded' in data) || (data.cashRewardAwarded is string && data.cashRewardAwarded.size() <= 80)) &&
+      (!('communityRatingSum' in data) || (data.communityRatingSum is number && data.communityRatingSum >= 0)) &&
+      (!('communityRatingCount' in data) || (data.communityRatingCount is number && data.communityRatingCount >= 0)) &&
+      (!('agreesCount' in data) || (data.agreesCount is number && data.agreesCount >= 0)) &&
+      (!('disagreesCount' in data) || (data.disagreesCount is number && data.disagreesCount >= 0)) &&
+      (!('aiEvaluationText' in data) || (data.aiEvaluationText is string && data.aiEvaluationText.size() <= 1000)) &&
+      (!('aiEvaluationScore' in data) || (data.aiEvaluationScore is string && data.aiEvaluationScore.size() <= 50)) &&
       data.certificateIssued is bool &&
       data.certificateCode is string && data.certificateCode.size() <= 80 &&
       data.certificateTitle is string && data.certificateTitle.size() <= 160 &&
       data.createdAt is timestamp &&
       (!('evaluatedAt' in data) || data.evaluatedAt is timestamp);
+    }
+
+    function isValidInteractionVote(data, voteId) {
+      return data.keys().hasAll(['interactionId', 'uid', 'rating', 'stance', 'updatedAt']) &&
+        data.keys().hasOnly(['interactionId', 'uid', 'rating', 'stance', 'updatedAt']) &&
+        isValidId(data.interactionId) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        voteId == (data.interactionId + '_' + data.uid) &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.stance in ['', 'agree', 'disagree'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data, userId) {
+      return data.keys().hasAll(['uid', 'online', 'resourceKeys', 'updatedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'online', 'resourceKeys', 'updatedAtMs', 'updatedAt']) &&
+        data.uid is string && data.uid == userId &&
+        data.online is bool &&
+        data.resourceKeys is list && data.resourceKeys.size() <= 50 &&
+        (data.resourceKeys.size() == 0 || (data.resourceKeys[0] is string && data.resourceKeys[0].size() <= 140)) &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.updatedAt is timestamp;
     }
 
     function isValidReport(data, reportId) {
@@ -650,7 +706,9 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'country', 'city', 'adSlotPrice', 'adSlotEndAt',
               'mediaUrl', 'deviceFileName', 'deviceFileMime',
-              'deviceFileSize', 'quizQuestion', 'quizOptions', 'quizCorrectIndex', 'updatedAt'
+              'deviceFileSize', 'quizQuestion', 'quizOptions', 'quizCorrectIndex',
+              'evaluationCriteria', 'rewardConfigText', 'certificateConfigTitle',
+              'pointsConfig', 'badgeConfig', 'cashRewardConfig', 'updatedAt'
             ])
           ) ||
           (userNotBlocked(request.auth.uid) &&
@@ -821,6 +879,18 @@ service cloud.firestore {
         incoming().responderUid == request.auth.uid &&
         exists(/databases/$(database)/documents/contents/$(incoming().contentId)) &&
         incoming().creatorUid == get(/databases/$(database)/documents/contents/$(incoming().contentId)).data.creatorUid &&
+        (!('status' in incoming()) || incoming().status == 'pending') &&
+        (!('pinnedByCreator' in incoming()) || incoming().pinnedByCreator == false) &&
+        (!('isWinner' in incoming()) || incoming().isWinner == false) &&
+        (!('pointsAwarded' in incoming()) || incoming().pointsAwarded == 0) &&
+        (!('badgeAwarded' in incoming()) || incoming().badgeAwarded == '') &&
+        (!('cashRewardAwarded' in incoming()) || incoming().cashRewardAwarded == '') &&
+        (!('communityRatingSum' in incoming()) || incoming().communityRatingSum == 0) &&
+        (!('communityRatingCount' in incoming()) || incoming().communityRatingCount == 0) &&
+        (!('agreesCount' in incoming()) || incoming().agreesCount == 0) &&
+        (!('disagreesCount' in incoming()) || incoming().disagreesCount == 0) &&
+        (!('aiEvaluationText' in incoming()) || incoming().aiEvaluationText == '') &&
+        (!('aiEvaluationScore' in incoming()) || incoming().aiEvaluationScore == '') &&
         incoming().outlinedByCreator == false &&
         incoming().evaluationText == '' &&
         incoming().evaluationScore == '' &&
@@ -845,13 +915,86 @@ service cloud.firestore {
             userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'outlinedByCreator', 'evaluationText', 'evaluationScore', 'rewardText',
-              'certificateIssued', 'certificateCode', 'certificateTitle', 'evaluatedAt'
+              'certificateIssued', 'certificateCode', 'certificateTitle',
+              'status', 'pinnedByCreator', 'isWinner',
+              'pointsAwarded', 'badgeAwarded', 'cashRewardAwarded',
+              'aiEvaluationText', 'aiEvaluationScore', 'evaluatedAt'
             ]) &&
             incoming().evaluatedAt == request.time
+          ) ||
+          (userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'communityRatingSum', 'communityRatingCount', 'agreesCount', 'disagreesCount'
+            ]) &&
+            (!('communityRatingSum' in incoming()) || (
+              !('communityRatingSum' in existing())
+                ? incoming().communityRatingSum <= 5
+                : (incoming().communityRatingSum >= existing().communityRatingSum - 5 &&
+                    incoming().communityRatingSum <= existing().communityRatingSum + 5)
+            )) &&
+            (!('communityRatingCount' in incoming()) || (
+              !('communityRatingCount' in existing())
+                ? incoming().communityRatingCount <= 1
+                : (incoming().communityRatingCount >= existing().communityRatingCount - 1 &&
+                    incoming().communityRatingCount <= existing().communityRatingCount + 1)
+            )) &&
+            (!('agreesCount' in incoming()) || (
+              !('agreesCount' in existing())
+                ? incoming().agreesCount <= 1
+                : (incoming().agreesCount >= existing().agreesCount - 1 &&
+                    incoming().agreesCount <= existing().agreesCount + 1)
+            )) &&
+            (!('disagreesCount' in incoming()) || (
+              !('disagreesCount' in existing())
+                ? incoming().disagreesCount <= 1
+                : (incoming().disagreesCount >= existing().disagreesCount - 1 &&
+                    incoming().disagreesCount <= existing().disagreesCount + 1)
+            ))
           )
         );
 
       allow delete: if isValidId(interactionId) && (isAdmin() || isOwner(existing().responderUid));
+    }
+
+    // 11b. Community Ratings & Agree/Disagree Votes on Responses
+    match /interaction_votes/{voteId} {
+      allow get: if isValidId(voteId);
+      allow list: if isVerified() && resource.data.uid == request.auth.uid;
+
+      allow create: if isValidId(voteId) &&
+        isVerified() &&
+        userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
+        isValidInteractionVote(incoming(), voteId) &&
+        incoming().uid == request.auth.uid &&
+        exists(/databases/$(database)/documents/interactions/$(incoming().interactionId)) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(voteId) &&
+        isOwner(existing().uid) &&
+        userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
+        isValidInteractionVote(incoming(), voteId) &&
+        incoming().interactionId == existing().interactionId &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'stance', 'updatedAt']);
+
+      allow delete: if isValidId(voteId) && isOwner(existing().uid);
+    }
+
+    // 11c. Real-Time User Online/Offline Presence & Linked Device Keys
+    match /presence/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.uid > '';
+
+      allow create, update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidPresence(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     // 12. Moderation Reports

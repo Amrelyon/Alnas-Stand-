@@ -164,7 +164,7 @@
         "city": { "type": "string", "maxLength": 80 },
         "adSlotPrice": { "type": "number" },
         "adSlotEndAt": { "type": "number" },
-        "mediaKind": { "type": "string", "enum": ["video", "image", "document", "other"] },
+        "mediaKind": { "type": "string", "enum": ["video", "image", "audio", "document", "other"] },
         "mediaUrl": { "type": "string", "maxLength": 1000 },
         "deviceFileName": { "type": "string", "maxLength": 240 },
         "deviceFileMime": { "type": "string", "maxLength": 120 },
@@ -172,6 +172,12 @@
         "quizQuestion": { "type": "string", "maxLength": 300 },
         "quizOptions": { "type": "array" },
         "quizCorrectIndex": { "type": "number" },
+        "evaluationCriteria": { "type": "string", "maxLength": 1000 },
+        "rewardConfigText": { "type": "string", "maxLength": 300 },
+        "certificateConfigTitle": { "type": "string", "maxLength": 160 },
+        "pointsConfig": { "type": "number" },
+        "badgeConfig": { "type": "string", "maxLength": 100 },
+        "cashRewardConfig": { "type": "string", "maxLength": 80 },
         "likesCount": { "type": "number" },
         "dislikesCount": { "type": "number" },
         "interactionsCount": { "type": "number" },
@@ -331,8 +337,28 @@
         "responderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "responderUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
         "responderDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "kind": { "type": "string", "enum": ["quiz", "comment", "respond_video", "rating", "payment", "location", "site", "document"] },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "quiz",
+            "poll",
+            "qa",
+            "comment",
+            "respond_video",
+            "audio",
+            "image",
+            "document",
+            "site",
+            "location",
+            "payment",
+            "project_service",
+            "rating"
+          ]
+        },
         "summaryText": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "taggedUniqueNames": { "type": "array" },
+        "responderCountry": { "type": "string", "maxLength": 80 },
+        "responderCity": { "type": "string", "maxLength": 80 },
         "ratingValue": { "type": "number" },
         "quizAnswerIndex": { "type": "number" },
         "quizIsCorrect": { "type": "boolean" },
@@ -345,10 +371,22 @@
         "aliradaSenderUid": { "type": "string", "maxLength": 64 },
         "aliradaReceiverUid": { "type": "string", "maxLength": 64 },
         "aliradaListenerEvent": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "pinnedByCreator": { "type": "boolean" },
+        "isWinner": { "type": "boolean" },
         "outlinedByCreator": { "type": "boolean" },
         "evaluationText": { "type": "string", "maxLength": 800 },
         "evaluationScore": { "type": "string", "maxLength": 50 },
         "rewardText": { "type": "string", "maxLength": 200 },
+        "pointsAwarded": { "type": "number" },
+        "badgeAwarded": { "type": "string", "maxLength": 100 },
+        "cashRewardAwarded": { "type": "string", "maxLength": 80 },
+        "communityRatingSum": { "type": "number" },
+        "communityRatingCount": { "type": "number" },
+        "agreesCount": { "type": "number" },
+        "disagreesCount": { "type": "number" },
+        "aiEvaluationText": { "type": "string", "maxLength": 1000 },
+        "aiEvaluationScore": { "type": "string", "maxLength": 50 },
         "certificateIssued": { "type": "boolean" },
         "certificateCode": { "type": "string", "maxLength": 80 },
         "certificateTitle": { "type": "string", "maxLength": 160 },
@@ -459,6 +497,32 @@
         "clientInfoNote",
         "createdAt"
       ]
+    },
+    "InteractionVote": {
+      "title": "InteractionVote",
+      "description": "Per-user community rating and agree/disagree stance on a recorded response.",
+      "type": "object",
+      "properties": {
+        "interactionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rating": { "type": "number" },
+        "stance": { "type": "string", "enum": ["", "agree", "disagree"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["interactionId", "uid", "rating", "stance", "updatedAt"]
+    },
+    "PresenceRecord": {
+      "title": "PresenceRecord",
+      "description": "Real-time online/offline status and linked device resource keys synced via Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "online": { "type": "boolean" },
+        "resourceKeys": { "type": "array" },
+        "updatedAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "online", "resourceKeys", "updatedAtMs", "updatedAt"]
     }
   },
   "firestore": {
@@ -509,6 +573,14 @@
     "/interactions/{interactionId}": {
       "schema": { "$ref": "#/entities/InteractionRecord" },
       "description": "Recorded interactions, creator evaluations, rewards, and printable certificates."
+    },
+    "/interaction_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/InteractionVote" },
+      "description": "Per-user community ratings and agree/disagree stances on recorded responses."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/PresenceRecord" },
+      "description": "Live user online/offline state and linked device resource keys."
     },
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/ModerationReport" },

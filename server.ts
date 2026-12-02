@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -208,6 +209,100 @@ async function startServer() {
       return;
     }
     res.json({ allowed: true });
+  });
+
+  app.post('/api/evaluate-response', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured in server environment settings.',
+      });
+      return;
+    }
+
+    const contentTitle =
+      typeof req.body?.contentTitle === 'string' ? req.body.contentTitle.trim().slice(0, 140) : '';
+    const evaluationCriteria =
+      typeof req.body?.evaluationCriteria === 'string'
+        ? req.body.evaluationCriteria.trim().slice(0, 1000)
+        : '';
+    const responseKind =
+      typeof req.body?.responseKind === 'string' ? req.body.responseKind.trim().slice(0, 40) : '';
+    const summaryText =
+      typeof req.body?.summaryText === 'string' ? req.body.summaryText.trim().slice(0, 1500) : '';
+    const locationText =
+      typeof req.body?.locationText === 'string' ? req.body.locationText.trim().slice(0, 200) : '';
+    const mediaUrl =
+      typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim().slice(0, 500) : '';
+
+    if (!summaryText) {
+      res.status(400).json({ error: 'Missing response text to evaluate.' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const prompt = [
+        `Evaluate this community response on Alnas Stand.`,
+        `Content Title: ${contentTitle || 'Untitled'}`,
+        evaluationCriteria ? `Creator Evaluation Criteria: ${evaluationCriteria}` : '',
+        `Response Type: ${responseKind || 'comment'}`,
+        `Response Submission: ${summaryText}`,
+        locationText ? `Location: ${locationText}` : '',
+        mediaUrl ? `Attached Link: ${mediaUrl}` : '',
+        `Provide a concise score out of 10 (e.g. "9/10") and 1-2 sentences of constructive evaluation feedback.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are a concise, objective reviewer helping creators evaluate community responses against their stated criteria.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              score: {
+                type: Type.STRING,
+                description: 'Short rubric score such as 9/10 or 92/100.',
+              },
+              feedback: {
+                type: Type.STRING,
+                description: 'Concise 1-2 sentence evaluation feedback.',
+              },
+            },
+            required: ['score', 'feedback'],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawText) as { score?: string; feedback?: string };
+      res.json({
+        ok: true,
+        score: String(parsed.score || '').slice(0, 50),
+        feedback: String(parsed.feedback || '').slice(0, 1000),
+      });
+    } catch (err) {
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        error: err instanceof Error ? err.message : 'AI evaluation request failed.',
+      });
+    }
   });
 
   const aliradaTriggerLog: Array<Record<string, unknown>> = [];
