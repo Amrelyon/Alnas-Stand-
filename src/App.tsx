@@ -726,7 +726,7 @@ function AlnasStandApp() {
 
                 <div className="md:col-span-5 min-h-[180px] bg-zinc-900">
                   <img
-                    src="/src/assets/images/alnas_cinema_showcase_1796198710446.jpg"
+                    src={`${import.meta.env.BASE_URL}src/assets/images/alnas_cinema_showcase_1796198710446.jpg`}
                     alt="Alnas Stand screening stage"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"

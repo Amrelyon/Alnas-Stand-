@@ -47,14 +47,24 @@ export function useDevicePresence(currentUid: string | null) {
     let active = true;
     let reconnectTimer: number | undefined;
 
+    const configuredWsUrl = (import.meta.env.VITE_WS_URL || '').trim();
+    const isStaticPagesHost =
+      typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
+
+    if (isStaticPagesHost && !configuredWsUrl) {
+      return;
+    }
+
     function connect() {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      const wsUrl = configuredWsUrl || `${protocol}//${window.location.host}/ws`;
+      let opened = false;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (!active) return;
+        opened = true;
         setWsConnected(true);
         sendRegister(ws);
       };
@@ -123,7 +133,9 @@ export function useDevicePresence(currentUid: string | null) {
       ws.onclose = () => {
         if (!active) return;
         setWsConnected(false);
-        reconnectTimer = window.setTimeout(connect, 2500);
+        if (opened || !configuredWsUrl) {
+          reconnectTimer = window.setTimeout(connect, 2500);
+        }
       };
     }
 

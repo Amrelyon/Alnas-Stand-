@@ -150,16 +150,21 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
 
     setSubmitting(true);
     try {
-      const modRes = await fetch('/api/moderate-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, linkUrl }),
-      });
-      if (!modRes.ok) {
-        const modData = (await modRes.json()) as { reason?: string };
-        setErrorMsg(modData.reason || 'Ad violates decency rules.');
-        setSubmitting(false);
-        return;
+      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+      try {
+        const modRes = await fetch(`${apiBase}/api/moderate-check`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, linkUrl }),
+        });
+        if (modRes.status === 400) {
+          const modData = (await modRes.json().catch(() => ({}))) as { reason?: string };
+          setErrorMsg(modData.reason || 'Ad violates decency rules.');
+          setSubmitting(false);
+          return;
+        }
+      } catch {
+        // Static hosting fallback: local decency check already ran above
       }
 
       const adId = generateSafeId('ad');

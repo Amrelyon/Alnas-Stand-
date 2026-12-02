@@ -135,7 +135,8 @@ export const AliradaPaymentWidget: React.FC<AliradaPaymentWidgetProps> = ({
 
       setRecording(true);
       try {
-        await fetch('/api/alirada/trigger', {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+        await fetch(`${apiBase}/api/alirada/trigger`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
