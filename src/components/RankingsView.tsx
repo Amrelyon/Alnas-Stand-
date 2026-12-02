@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Trophy, ThumbsUp, MessageSquareText, Radio } from 'lucide-react';
 import type { CommentItem, ContentItem, PublicUser } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 interface RankingsViewProps {
   contents: ContentItem[];
@@ -102,9 +103,16 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateProfile(topChannel.uid)}
-                className="text-left text-base font-semibold text-zinc-900 dark:text-zinc-100 hover:underline"
+                className="text-left inline-flex items-center gap-2.5 text-base font-semibold text-zinc-900 dark:text-zinc-100 hover:underline"
               >
-                {topChannel.displayName} (@{topChannel.uniqueName})
+                <UserAvatar
+                  avatarUrl={topChannel.avatarUrl}
+                  displayName={topChannel.displayName}
+                  size="sm"
+                />
+                <span>
+                  {topChannel.displayName} (@{topChannel.uniqueName})
+                </span>
               </button>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-tabular">
                 {topChannel.channelInteractionsCount} total interactions &amp; responses
@@ -192,14 +200,21 @@ export const RankingsView: React.FC<RankingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateProfile(u.uid)}
-                  className="text-left min-w-0 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
+                  className="text-left min-w-0 flex items-center gap-2.5 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
                 >
-                  <p className="text-xs font-semibold truncate">
-                    {idx + 1}. {u.displayName}
-                  </p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    @{u.uniqueName} {u.country ? `· ${u.country}` : ''}
-                  </p>
+                  <UserAvatar
+                    avatarUrl={u.avatarUrl}
+                    displayName={u.displayName}
+                    size="xs"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold truncate">
+                      {idx + 1}. {u.displayName}
+                    </p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      @{u.uniqueName} {u.country ? `· ${u.country}` : ''}
+                    </p>
+                  </div>
                 </button>
                 <span className="text-xs font-mono-tabular font-semibold text-[#B48612] dark:text-[#E2BE53] shrink-0">
                   {u.channelInteractionsCount}

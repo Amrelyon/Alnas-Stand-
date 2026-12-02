@@ -9,26 +9,49 @@ import {
   CheckCircle2,
   Video,
   Save,
+  Upload,
+  AlertTriangle,
+  Clock,
+  Lock,
 } from 'lucide-react';
 import {
   deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
-  setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { ContentItem, InteractionRecord, PrivateUser, PublicUser } from '../types';
-import { isSafeHttpUrl, sanitizeUniqueName } from '../utils/media';
+import type {
+  ContentItem,
+  InteractionRecord,
+  PaymentTransaction,
+  PlatformSettings,
+  PrivateUser,
+  PublicUser,
+} from '../types';
+import {
+  getFeeAccountStatus,
+  isAccountFrozen,
+  isSafeAvatarUrl,
+  isSafeHttpUrl,
+  resizeImageToAvatarDataUrl,
+  roundCurrency,
+  sanitizeUniqueName,
+} from '../utils/media';
 import { CertificateModal } from './CertificateModal';
+import { UserAvatar } from './UserAvatar';
+import { AliradaPaymentWidget } from './AliradaPaymentWidget';
 
 interface UserProfileViewProps {
   profileUid: string | null;
   currentUser: PublicUser | null;
+  currentEmail: string;
   users: PublicUser[];
   contents: ContentItem[];
   interactions: InteractionRecord[];
+  platformSettings: PlatformSettings;
   onSelectProfile: (uid: string) => void;
   onSelectContent: (contentId: string) => void;
   onRequireSignIn: () => void;
@@ -37,9 +60,11 @@ interface UserProfileViewProps {
 export const UserProfileView: React.FC<UserProfileViewProps> = ({
   profileUid,
   currentUser,
+  currentEmail,
   users,
   contents,
   interactions,
+  platformSettings,
   onSelectProfile,
   onSelectContent,
   onRequireSignIn,
@@ -52,12 +77,14 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
   }, [profileUid, users, currentUser]);
 
   const isOwnProfile = Boolean(currentUser && targetUser && currentUser.uid === targetUser.uid);
+  const frozen = isAccountFrozen(currentUser);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
   const [uniqueName, setUniqueName] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [bio, setBio] = useState('');
   const [country, setCountry] = useState('');
   const [city, setCity] = useState('');
@@ -70,20 +97,28 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
   const [privateEmail, setPrivateEmail] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveSuccess, setSaveSuccess] = useState('');
   const [printingCert, setPrintingCert] = useState<InteractionRecord | null>(null);
+
+  // Fee Settlement State
+  const [feeSenderUid, setFeeSenderUid] = useState('');
+  const [feeSettledMsg, setFeeSettledMsg] = useState('');
+  const [feeErrorMsg, setFeeErrorMsg] = useState('');
 
   useEffect(() => {
     if (!targetUser) return;
     setDisplayName(targetUser.displayName);
     setUniqueName(targetUser.uniqueName);
+    setAvatarUrl(targetUser.avatarUrl || '');
     setBio(targetUser.bio);
     setCountry(targetUser.country);
     setCity(targetUser.city);
     setPublicContact(targetUser.publicContact);
     setPaymentLink(targetUser.paymentLink);
     setAliradaUid(targetUser.aliradaUid);
+    setFeeSenderUid(targetUser.aliradaUid || '');
 
     if (isOwnProfile) {
       getDoc(doc(db, 'users_private', targetUser.uid))
@@ -127,11 +162,60 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
     return userInteractions.filter((i) => i.certificateIssued);
   }, [userInteractions]);
 
+  const feeStatus = useMemo(() => getFeeAccountStatus(targetUser), [targetUser]);
+  const feePercent = platformSettings.platformFeePercent ?? 20;
+
+  const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSaveError('');
+    setAvatarProcessing(true);
+    try {
+      const dataUrl = await resizeImageToAvatarDataUrl(file);
+      setAvatarUrl(dataUrl);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to process image.');
+    } finally {
+      setAvatarProcessing(false);
+    }
+  };
+
+  const handleSettlePlatformFee = async (tx: PaymentTransaction) => {
+    if (!currentUser || !isOwnProfile) return;
+    setFeeErrorMsg('');
+    setFeeSettledMsg('');
+    const currentOwed = Number(currentUser.platformFeeOwed || 0);
+    const currentPaid = Number(currentUser.platformFeePaidTotal || 0);
+    const nextPaid = roundCurrency(currentPaid + currentOwed);
+
+    try {
+      await updateDoc(doc(db, 'users_public', currentUser.uid), {
+        platformFeeOwed: 0,
+        platformFeePaidTotal: nextPaid,
+        feeCycleStartAt: 0,
+        feeDueAt: 0,
+        feeGraceEndsAt: 0,
+        updatedAt: serverTimestamp(),
+      });
+      setFeeSettledMsg(
+        `Platform fee of $${currentOwed.toFixed(2)} confirmed (TX: ${tx.txId}). Your account is active and clear.`
+      );
+    } catch (err) {
+      setFeeErrorMsg(err instanceof Error ? err.message : 'Unable to settle platform fee.');
+      handleFirestoreError(err, OperationType.UPDATE, `users_public/${currentUser.uid}`);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser || !isOwnProfile) return;
     setSaveError('');
     setSaveSuccess('');
+
+    if (frozen) {
+      setSaveError('Account is frozen until your overdue monthly platform fee is paid.');
+      return;
+    }
 
     const cleanUnique = sanitizeUniqueName(uniqueName);
     if (cleanUnique.length < 3) {
@@ -144,9 +228,13 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       return;
     }
 
+    if (avatarUrl.trim() && !isSafeAvatarUrl(avatarUrl.trim())) {
+      setSaveError('Profile image must be a valid http(s) URL or uploaded photo.');
+      return;
+    }
+
     setSaving(true);
     try {
-      // Check uniqueness if changed
       if (cleanUnique !== currentUser.uniqueName) {
         const existingSnap = await getDoc(doc(db, 'unique_names', cleanUnique));
         if (existingSnap.exists() && existingSnap.data().uid !== currentUser.uid) {
@@ -170,6 +258,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       batch.update(doc(db, 'users_public', currentUser.uid), {
         uniqueName: cleanUnique,
         displayName: displayName.trim().slice(0, 80),
+        avatarUrl: avatarUrl.trim().slice(0, 120000),
         bio: bio.trim().slice(0, 500),
         country: country.trim().slice(0, 80),
         city: city.trim().slice(0, 80),
@@ -229,13 +318,16 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               key={u.uid}
               type="button"
               onClick={() => onSelectProfile(u.uid)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                 targetUser?.uid === u.uid
                   ? 'bg-[#D4AF37] text-[#141518] border-[#D4AF37] font-semibold'
                   : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-[#D4AF37]'
               }`}
             >
-              @{u.uniqueName} · {u.displayName}
+              <UserAvatar avatarUrl={u.avatarUrl} displayName={u.displayName} size="xs" />
+              <span>
+                @{u.uniqueName} · {u.displayName}
+              </span>
             </button>
           ))}
         </div>
@@ -247,7 +339,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
             Member Profile
           </h2>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Sign in to create your profile, claim your unique @tag name, and collect printable response certificates.
+            Sign in to create your profile, upload your photo, claim your unique @tag name, and collect printable response certificates.
           </p>
           <button
             type="button"
@@ -259,67 +351,197 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
         </div>
       ) : (
         <>
+          {/* Own Account Monthly Platform Fee & Freeze Status Card */}
+          {isOwnProfile && (
+            <section
+              className={`rounded-2xl border p-6 space-y-4 ${
+                feeStatus.status === 'frozen'
+                  ? 'border-rose-500 bg-rose-50/50 dark:bg-rose-950/20'
+                  : feeStatus.status === 'due_grace'
+                  ? 'border-amber-500 bg-amber-50/40 dark:bg-[#232016]'
+                  : 'border-[#D4AF37]/50 bg-white dark:bg-[#1C1E22]'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                    {feeStatus.status === 'frozen' ? (
+                      <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                    ) : feeStatus.status === 'due_grace' ? (
+                      <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <CreditCard className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+                    )}
+                    Monthly Platform Fee Balance ({feePercent}% of Ad Payments Received)
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                    {feeStatus.status === 'frozen'
+                      ? 'Your account is frozen because the 7-day monthly payment window has expired. Only this platform fee payment remains active until paid.'
+                      : feeStatus.status === 'due_grace'
+                      ? `Monthly platform fee is due now — ${feeStatus.daysRemaining} day(s) remaining before account freeze.`
+                      : feeStatus.owed > 0
+                      ? 'Accumulated platform fees are billed monthly with a 7-day payment window.'
+                      : 'No unpaid platform fees. Your account is in good standing.'}
+                  </p>
+                </div>
+
+                <span
+                  className={`text-xs font-mono-tabular font-semibold px-3 py-1 rounded-lg border ${
+                    feeStatus.status === 'frozen'
+                      ? 'border-rose-500/60 text-rose-700 dark:text-rose-300'
+                      : feeStatus.owed > 0
+                      ? 'border-[#D4AF37] text-[#B48612] dark:text-[#E2BE53]'
+                      : 'border-emerald-500/50 text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {feeStatus.status === 'frozen'
+                    ? 'FROZEN · PAY FEE'
+                    : feeStatus.status === 'due_grace'
+                    ? `DUE (${feeStatus.daysRemaining}d LEFT)`
+                    : feeStatus.owed > 0
+                    ? 'MONTHLY ACCRUAL'
+                    : 'CLEAR'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-[#141518] p-3">
+                  <p className="text-zinc-500 dark:text-zinc-400">Ad Revenue Received</p>
+                  <p className="text-base font-mono-tabular font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                    ${Number(targetUser.adRevenueReceivedTotal || 0).toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-[#141518] p-3">
+                  <p className="text-zinc-500 dark:text-zinc-400">Platform Fee Owed ({feePercent}%)</p>
+                  <p className="text-base font-mono-tabular font-bold text-[#B48612] dark:text-[#E2BE53] mt-0.5">
+                    ${feeStatus.owed.toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-[#141518] p-3">
+                  <p className="text-zinc-500 dark:text-zinc-400">Fees Paid Total</p>
+                  <p className="text-base font-mono-tabular font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    ${Number(targetUser.platformFeePaidTotal || 0).toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-[#141518] p-3">
+                  <p className="text-zinc-500 dark:text-zinc-400">7-Day Grace Deadline</p>
+                  <p className="text-xs font-mono-tabular font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
+                    {targetUser.feeGraceEndsAt && targetUser.feeGraceEndsAt > 0
+                      ? new Date(targetUser.feeGraceEndsAt).toLocaleDateString()
+                      : '—'}
+                  </p>
+                </div>
+              </div>
+
+              {feeStatus.owed > 0 && (
+                <div className="space-y-2 pt-1">
+                  <AliradaPaymentWidget
+                    mode="platform_fee"
+                    settings={platformSettings}
+                    senderUid={feeSenderUid}
+                    receiverUid="UID-1"
+                    onSenderUidChange={setFeeSenderUid}
+                    onReceiverUidChange={() => {}}
+                    onListenerCaptured={() => {}}
+                    onPaymentCompleted={handleSettlePlatformFee}
+                    currentUser={currentUser}
+                    currentEmail={currentEmail}
+                    receiverUserId="PLATFORM"
+                    amountValue={feeStatus.owed}
+                    amountLabel={`$${feeStatus.owed.toFixed(2)} Monthly Platform Fee`}
+                  />
+                </div>
+              )}
+
+              {feeSettledMsg && (
+                <p className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  <CheckCircle2 className="w-4 h-4" />
+                  {feeSettledMsg}
+                </p>
+              )}
+              {feeErrorMsg && (
+                <p className="inline-flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                  <AlertTriangle className="w-4 h-4" />
+                  {feeErrorMsg}
+                </p>
+              )}
+            </section>
+          )}
+
           {/* Profile Card */}
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-                    {targetUser.displayName}
-                  </h2>
-                  <span className="text-sm font-mono-tabular font-semibold text-[#B48612] dark:text-[#E2BE53]">
-                    @{targetUser.uniqueName}
-                  </span>
-                </div>
-                {targetUser.bio && (
-                  <p className="text-sm text-zinc-600 dark:text-zinc-300 max-w-2xl">
-                    {targetUser.bio}
-                  </p>
-                )}
+              <div className="flex items-start gap-4 min-w-0">
+                <UserAvatar
+                  avatarUrl={targetUser.avatarUrl}
+                  displayName={targetUser.displayName}
+                  size="lg"
+                />
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-500 dark:text-zinc-400 pt-1">
-                  {(targetUser.city || targetUser.country) && (
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
-                      {[targetUser.city, targetUser.country].filter(Boolean).join(', ')}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+                      {targetUser.displayName}
+                    </h2>
+                    <span className="text-sm font-mono-tabular font-semibold text-[#B48612] dark:text-[#E2BE53]">
+                      @{targetUser.uniqueName}
                     </span>
-                  )}
-                  {targetUser.publicContact && (
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
-                      {targetUser.publicContact}
-                    </span>
-                  )}
-                  {targetUser.aliradaUid && (
-                    <span className="inline-flex items-center gap-1 font-mono-tabular">
-                      <CreditCard className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
-                      Alirada UID: {targetUser.aliradaUid}
-                    </span>
-                  )}
-                </div>
-
-                {targetUser.paymentLink && isSafeHttpUrl(targetUser.paymentLink) && (
-                  <div className="pt-1">
-                    <a
-                      href={targetUser.paymentLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B48612] dark:text-[#E2BE53] hover:underline"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      Payment Link
-                    </a>
                   </div>
-                )}
+                  {targetUser.bio && (
+                    <p className="text-sm text-zinc-600 dark:text-zinc-300 max-w-2xl">
+                      {targetUser.bio}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-500 dark:text-zinc-400 pt-1">
+                    {(targetUser.city || targetUser.country) && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
+                        {[targetUser.city, targetUser.country].filter(Boolean).join(', ')}
+                      </span>
+                    )}
+                    {targetUser.publicContact && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
+                        {targetUser.publicContact}
+                      </span>
+                    )}
+                    {targetUser.aliradaUid && (
+                      <span className="inline-flex items-center gap-1 font-mono-tabular">
+                        <CreditCard className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
+                        Alirada UID: {targetUser.aliradaUid}
+                      </span>
+                    )}
+                  </div>
+
+                  {targetUser.paymentLink && isSafeHttpUrl(targetUser.paymentLink) && (
+                    <div className="pt-1">
+                      <a
+                        href={targetUser.paymentLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B48612] dark:text-[#E2BE53] hover:underline"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Payment Link
+                      </a>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {isOwnProfile && (
                 <button
                   type="button"
+                  disabled={frozen}
                   onClick={() => setEditing((prev) => !prev)}
-                  className="px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold transition-colors whitespace-nowrap self-start"
+                  className="px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-50 text-[#141518] text-xs font-semibold transition-colors whitespace-nowrap self-start"
                 >
-                  {editing ? 'Close Editor' : 'Edit Profile & Payment'}
+                  {frozen
+                    ? 'Frozen Until Fee Paid'
+                    : editing
+                    ? 'Close Editor'
+                    : 'Edit Profile & Photo'}
                 </button>
               )}
             </div>
@@ -331,11 +553,50 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               </p>
             )}
 
-            {editing && isOwnProfile && (
+            {editing && isOwnProfile && !frozen && (
               <form
                 onSubmit={handleSaveProfile}
                 className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4"
               >
+                {/* Profile Image Upload & URL */}
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                  <UserAvatar avatarUrl={avatarUrl} displayName={displayName || 'U'} size="lg" />
+                  <div className="flex-1 w-full space-y-2">
+                    <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 block">
+                      Profile Image
+                    </span>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={avatarUrl.startsWith('data:image/') ? '' : avatarUrl}
+                        onChange={(e) => setAvatarUrl(e.target.value)}
+                        maxLength={1000}
+                        placeholder="Paste image URL (https://...) or upload from device"
+                        className="flex-1 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                      />
+                      <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold cursor-pointer whitespace-nowrap">
+                        <Upload className="w-3.5 h-3.5" />
+                        {avatarProcessing ? 'Resizing...' : 'Upload Photo'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={handleAvatarFileSelected}
+                        />
+                      </label>
+                      {avatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setAvatarUrl('')}
+                          className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-500 hover:text-rose-500"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <label className="block space-y-1">
                     <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
@@ -408,7 +669,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
                       value={aliradaUid}
                       onChange={(e) => setAliradaUid(e.target.value)}
                       maxLength={64}
-                      placeholder="ALR-USR-..."
+                      placeholder="Your Alirada UID"
                       className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
                     />
                   </label>
@@ -470,7 +731,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || avatarProcessing}
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold"
                   >
                     <Save className="w-3.5 h-3.5" />

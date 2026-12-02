@@ -1,3 +1,15 @@
+export const DEFAULT_ALIRADA_SDK_URL = 'https://alirada.com/c2p-sdk.js';
+export const DEFAULT_ALIRADA_P2P_WIDGET_CODE = 'GPW-ND0D-6126';
+export const DEFAULT_ALIRADA_P2P_TOKEN =
+  'eyJ3aWRnZXRfY29kZSI6IkdQVy1ORDBELTYxMjYiLCJvd25lcl91aWQiOiJVSUQtMSIsInRpdGxlIjoiQWxuYXMgU3RhbmQgIHBheW1lbnQgb2YgVXNlciB0byBVc2VyIGJ5IEFsaXJhZGEgUGF5IiwiZGVzY3JpcHRpb24iOiJQdWJsaWMgcGxhdGZvcm0gd2lkZ2V0OiBzaWduIGluIHdpdGggQWxpcmFkYSwgZW50ZXIgeW91ciBVSUQgYW5kIHRoZSBUYXJnZXQgVUlEIHlvdSBhcmUgcGF5aW5nLCBhbmQgY29tcGxldGUgYW55IGVuYWJsZWQgc2VydmljZS4iLCJlbmFibGVkX3NlcnZpY2VzIjpbInAycF90cmFuc2ZlciJdLCJhbGxvd2VkX3BsYXRmb3JtX3VybHMiOlsiaHR0cHM6Ly9hbG5hcy5vcmciLCJodHRwczovL3d3dy5hbG5hcy5vcmciLCJodHRwczovL2FtcmVseW9uLmdpdGh1Yi5pby9BbG5hcy1TdGFuZCJdLCJzZXJ2aWNlX3BsYXRmb3JtX21hcCI6e30sInRhcmdldF9sb2NrX21vZGUiOiJmbGV4aWJsZSIsInRyaWdnZXJfdHlwZSI6Ik5vbmUiLCJyZXF1aXJlZF9jbGllbnRfZmllbGRzIjpbeyJsYWJlbCI6IkFsbmFzIFN0YW5kIFVuaXF1ZSBUYWcgTmFtZSIsInJlcXVpcmVkIjp0cnVlLCJmaWVsZF90eXBlIjoidGV4dCIsImtleSI6ImFsbmFzX3N0YW5kX3VuaXF1ZV90YWdfbmFtZSIsInBsYWNlaG9sZGVyIjoiIn1dfQ';
+export const DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE = 'GPW-E9TP-5834';
+export const DEFAULT_ALIRADA_P2ADMIN_TOKEN =
+  'eyJ3aWRnZXRfY29kZSI6IkdQVy1FOVRQLTU4MzQiLCJvd25lcl91aWQiOiJVSUQtMSIsInRpdGxlIjoiQWxuYXMgU3RhbmQgIFBsYXRmb3JtIEZlZSBieSBBbGlyYWRhIFBheSIsImRlc2NyaXB0aW9uIjoiUHVibGljIHBsYXRmb3JtIHdpZGdldDogc2lnbiBpbiB3aXRoIEFsaXJhZGEsIGVudGVyIHlvdXIgVUlEIGFuZCB0aGUgVGFyZ2V0IFVJRCB5b3UgYXJlIHBheWluZywgYW5kIGNvbXBsZXRlIGFueSBlbmFibGVkIHNlcnZpY2UuIiwiZW5hYmxlZF9zZXJ2aWNlcyI6WyJwMnBfdHJhbnNmZXIiXSwiYWxsb3dlZF9wbGF0Zm9ybV91cmxzIjpbImh0dHBzOi8vYWxuYXMub3JnIiwiaHR0cHM6Ly93d3cuYWxuYXMub3JnIiwiaHR0cHM6Ly9hbXJlbHlvbi5naXRodWIuaW8vQWxuYXMtU3RhbmQiXSwic2VydmljZV9wbGF0Zm9ybV9tYXAiOnt9LCJ0YXJnZXRfbG9ja19tb2RlIjoibG9ja2VkX3RvX293bmVyIiwidHJpZ2dlcl90eXBlIjoiTm9uZSIsInJlcXVpcmVkX2NsaWVudF9maWVsZHMiOlt7InJlcXVpcmVkIjp0cnVlLCJwbGFjZWhvbGRlciI6ImVtYWlsQGV4YW1wbGUuY29tIiwiZmllbGRfdHlwZSI6ImVtYWlsIiwia2V5IjoiYWNjb3VudF9lbWFpbCIsImxhYmVsIjoiQWNjb3VudCBFbWFpbCJ9LHsia2V5IjoiYWxpcmFkYV91aWQiLCJwbGFjZWhvbGRlciI6IiIsImZpZWxkX3R5cGUiOiJ0ZXh0IiwicmVxdWlyZWQiOnRydWUsImxhYmVsIjoiQWxpcmFkYSBVSUQifSx7InJlcXVpcmVkIjp0cnVlLCJrZXkiOiJhbG5hc19zdGFuZF91bmlxdWVfdGFnX25hbWUiLCJwbGFjZWhvbGRlciI6IiIsImZpZWxkX3R5cGUiOiJ0ZXh0IiwibGFiZWwiOiJBbG5hcyBTdGFuZCBVbmlxdWUgVGFnIE5hbWUifV19';
+export const DEFAULT_ALIRADA_LISTENER_EVENT = 'ALIRADA_WIDGET_TRIGGER';
+
+export const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+export const GRACE_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
 export type ThemeMode = 'dark' | 'light';
 
 export type NavView = 'feed' | 'rankings' | 'publish' | 'profile' | 'admin';
@@ -14,6 +26,12 @@ export interface PublicUser {
   paymentLink: string;
   aliradaUid: string;
   channelInteractionsCount: number;
+  adRevenueReceivedTotal?: number;
+  platformFeeOwed?: number;
+  platformFeePaidTotal?: number;
+  feeCycleStartAt?: number;
+  feeDueAt?: number;
+  feeGraceEndsAt?: number;
   canPostContent: boolean;
   canPostAds: boolean;
   blockedUntil: number;
@@ -40,6 +58,12 @@ export interface AdminInvite {
 export interface PlatformSettings {
   platformAliradaUid: string;
   sdkScriptUrl: string;
+  platformFeePercent?: number;
+  p2pWidgetCode?: string;
+  p2pWidgetToken?: string;
+  p2AdminWidgetCode?: string;
+  p2AdminWidgetToken?: string;
+  listenerEventType?: string;
   platformFeeButtonLabel: string;
   platformFeeAmount: string;
   platformFeeButtonSnippet: string;
@@ -106,6 +130,7 @@ export interface AdCardItem {
   contentId: string;
   advertiserUid: string;
   advertiserUniqueName: string;
+  paymentReceiverUid?: string;
   title: string;
   linkUrl: string;
   mediaType: 'image' | 'video' | 'device_file';
@@ -115,6 +140,9 @@ export interface AdCardItem {
   paymentLink: string;
   paymentInfo: string;
   invoiceDetails: string;
+  adPaymentAmount?: number;
+  calculatedPlatformFee?: number;
+  aliradaTxId?: string;
   aliradaSenderUid: string;
   aliradaReceiverUid: string;
   aliradaListenerEvent: string;
@@ -202,6 +230,35 @@ export interface ModerationReport {
   adminNote: string;
   createdAt?: unknown;
   resolvedAt?: unknown;
+}
+
+export interface AliradaTriggerPayload {
+  tx_id: string;
+  service_type?: string;
+  client_uid?: string;
+  target_uid?: string;
+  points?: number;
+  trigger_mode?: string;
+  redirect_url?: string;
+  client_info?: Record<string, unknown>;
+}
+
+export interface PaymentTransaction {
+  txId: string;
+  mode: 'p2p' | 'p2admin';
+  serviceType: string;
+  clientUid: string;
+  targetUid: string;
+  payerUserId: string;
+  receiverUserId: string;
+  payerUniqueName: string;
+  amount: number;
+  points: number;
+  widgetCode: string;
+  contentId: string;
+  adId: string;
+  clientInfoNote: string;
+  createdAt?: unknown;
 }
 
 export interface OnlineResourceInfo {

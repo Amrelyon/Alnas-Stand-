@@ -54,16 +54,27 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users_public/$(uid)).data.blockedUntil <= request.time.toMillis();
     }
 
+    function userNotFrozen(uid) {
+      return !exists(/databases/$(database)/documents/users_public/$(uid)) ||
+        !('platformFeeOwed' in get(/databases/$(database)/documents/users_public/$(uid)).data) ||
+        get(/databases/$(database)/documents/users_public/$(uid)).data.platformFeeOwed <= 0 ||
+        !('feeGraceEndsAt' in get(/databases/$(database)/documents/users_public/$(uid)).data) ||
+        get(/databases/$(database)/documents/users_public/$(uid)).data.feeGraceEndsAt == 0 ||
+        request.time.toMillis() <= get(/databases/$(database)/documents/users_public/$(uid)).data.feeGraceEndsAt;
+    }
+
     function userCanPostContent(uid) {
       return exists(/databases/$(database)/documents/users_public/$(uid)) &&
         get(/databases/$(database)/documents/users_public/$(uid)).data.canPostContent == true &&
-        get(/databases/$(database)/documents/users_public/$(uid)).data.blockedUntil <= request.time.toMillis();
+        get(/databases/$(database)/documents/users_public/$(uid)).data.blockedUntil <= request.time.toMillis() &&
+        userNotFrozen(uid);
     }
 
     function userCanPostAds(uid) {
       return exists(/databases/$(database)/documents/users_public/$(uid)) &&
         get(/databases/$(database)/documents/users_public/$(uid)).data.canPostAds == true &&
-        get(/databases/$(database)/documents/users_public/$(uid)).data.blockedUntil <= request.time.toMillis();
+        get(/databases/$(database)/documents/users_public/$(uid)).data.blockedUntil <= request.time.toMillis() &&
+        userNotFrozen(uid);
     }
 
     // ====================
@@ -73,23 +84,33 @@ service cloud.firestore {
       return data.keys().hasAll([
         'uid', 'uniqueName', 'displayName', 'bio', 'avatarUrl', 'country', 'city',
         'publicContact', 'paymentLink', 'aliradaUid', 'channelInteractionsCount',
+        'adRevenueReceivedTotal', 'platformFeeOwed', 'platformFeePaidTotal',
+        'feeCycleStartAt', 'feeDueAt', 'feeGraceEndsAt',
         'canPostContent', 'canPostAds', 'blockedUntil', 'blockReason', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'uid', 'uniqueName', 'displayName', 'bio', 'avatarUrl', 'country', 'city',
         'publicContact', 'paymentLink', 'aliradaUid', 'channelInteractionsCount',
+        'adRevenueReceivedTotal', 'platformFeeOwed', 'platformFeePaidTotal',
+        'feeCycleStartAt', 'feeDueAt', 'feeGraceEndsAt',
         'canPostContent', 'canPostAds', 'blockedUntil', 'blockReason', 'createdAt', 'updatedAt'
       ]) &&
       data.uid is string && data.uid == userId &&
       isValidUniqueName(data.uniqueName) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
       data.bio is string && data.bio.size() <= 500 &&
-      data.avatarUrl is string && data.avatarUrl.size() <= 1000 &&
+      data.avatarUrl is string && data.avatarUrl.size() <= 120000 &&
       data.country is string && data.country.size() <= 80 &&
       data.city is string && data.city.size() <= 80 &&
       data.publicContact is string && data.publicContact.size() <= 200 &&
       data.paymentLink is string && data.paymentLink.size() <= 500 &&
       data.aliradaUid is string && data.aliradaUid.size() <= 64 &&
       data.channelInteractionsCount is number && data.channelInteractionsCount >= 0 &&
+      data.adRevenueReceivedTotal is number && data.adRevenueReceivedTotal >= 0 &&
+      data.platformFeeOwed is number && data.platformFeeOwed >= 0 &&
+      data.platformFeePaidTotal is number && data.platformFeePaidTotal >= 0 &&
+      data.feeCycleStartAt is number && data.feeCycleStartAt >= 0 &&
+      data.feeDueAt is number && data.feeDueAt >= 0 &&
+      data.feeGraceEndsAt is number && data.feeGraceEndsAt >= 0 &&
       data.canPostContent is bool &&
       data.canPostAds is bool &&
       data.blockedUntil is number && data.blockedUntil >= 0 &&
@@ -137,16 +158,26 @@ service cloud.firestore {
 
     function isValidPlatformSettings(data) {
       return data.keys().hasAll([
-        'platformAliradaUid', 'sdkScriptUrl', 'platformFeeButtonLabel', 'platformFeeAmount',
+        'platformAliradaUid', 'sdkScriptUrl', 'platformFeePercent',
+        'p2pWidgetCode', 'p2pWidgetToken', 'p2AdminWidgetCode', 'p2AdminWidgetToken', 'listenerEventType',
+        'platformFeeButtonLabel', 'platformFeeAmount',
         'platformFeeButtonSnippet', 'platformFeeListenerField', 'userDealingButtonLabel',
         'userDealingButtonSnippet', 'userDealingListenerField', 'updatedAt', 'updatedBy'
       ]) && data.keys().hasOnly([
-        'platformAliradaUid', 'sdkScriptUrl', 'platformFeeButtonLabel', 'platformFeeAmount',
+        'platformAliradaUid', 'sdkScriptUrl', 'platformFeePercent',
+        'p2pWidgetCode', 'p2pWidgetToken', 'p2AdminWidgetCode', 'p2AdminWidgetToken', 'listenerEventType',
+        'platformFeeButtonLabel', 'platformFeeAmount',
         'platformFeeButtonSnippet', 'platformFeeListenerField', 'userDealingButtonLabel',
         'userDealingButtonSnippet', 'userDealingListenerField', 'updatedAt', 'updatedBy'
       ]) &&
       data.platformAliradaUid is string && data.platformAliradaUid.size() <= 64 &&
       data.sdkScriptUrl is string && data.sdkScriptUrl.size() <= 500 &&
+      data.platformFeePercent is number && data.platformFeePercent >= 0 && data.platformFeePercent <= 100 &&
+      data.p2pWidgetCode is string && data.p2pWidgetCode.size() <= 64 &&
+      data.p2pWidgetToken is string && data.p2pWidgetToken.size() <= 4000 &&
+      data.p2AdminWidgetCode is string && data.p2AdminWidgetCode.size() <= 64 &&
+      data.p2AdminWidgetToken is string && data.p2AdminWidgetToken.size() <= 4000 &&
+      data.listenerEventType is string && data.listenerEventType.size() <= 80 &&
       data.platformFeeButtonLabel is string && data.platformFeeButtonLabel.size() <= 100 &&
       data.platformFeeAmount is string && data.platformFeeAmount.size() <= 40 &&
       data.platformFeeButtonSnippet is string && data.platformFeeButtonSnippet.size() <= 4000 &&
@@ -208,20 +239,25 @@ service cloud.firestore {
 
     function isValidAd(data, adId) {
       return data.keys().hasAll([
-        'id', 'contentId', 'advertiserUid', 'advertiserUniqueName', 'title', 'linkUrl',
+        'id', 'contentId', 'advertiserUid', 'advertiserUniqueName', 'paymentReceiverUid',
+        'title', 'linkUrl',
         'mediaType', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'paymentLink',
-        'paymentInfo', 'invoiceDetails', 'aliradaSenderUid', 'aliradaReceiverUid',
+        'paymentInfo', 'invoiceDetails', 'adPaymentAmount', 'calculatedPlatformFee', 'aliradaTxId',
+        'aliradaSenderUid', 'aliradaReceiverUid',
         'aliradaListenerEvent', 'decencyConfirmed', 'status', 'createdAt'
       ]) && data.keys().hasOnly([
-        'id', 'contentId', 'advertiserUid', 'advertiserUniqueName', 'title', 'linkUrl',
+        'id', 'contentId', 'advertiserUid', 'advertiserUniqueName', 'paymentReceiverUid',
+        'title', 'linkUrl',
         'mediaType', 'mediaUrl', 'deviceFileName', 'deviceFileMime', 'paymentLink',
-        'paymentInfo', 'invoiceDetails', 'aliradaSenderUid', 'aliradaReceiverUid',
+        'paymentInfo', 'invoiceDetails', 'adPaymentAmount', 'calculatedPlatformFee', 'aliradaTxId',
+        'aliradaSenderUid', 'aliradaReceiverUid',
         'aliradaListenerEvent', 'decencyConfirmed', 'status', 'createdAt'
       ]) &&
       data.id is string && data.id == adId &&
       isValidId(data.contentId) &&
       data.advertiserUid is string && data.advertiserUid.size() >= 1 && data.advertiserUid.size() <= 128 &&
       isValidUniqueName(data.advertiserUniqueName) &&
+      data.paymentReceiverUid is string && data.paymentReceiverUid.size() >= 1 && data.paymentReceiverUid.size() <= 128 &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
       data.linkUrl is string && data.linkUrl.size() >= 1 && data.linkUrl.size() <= 500 &&
       data.mediaType in ['image', 'video', 'device_file'] &&
@@ -231,6 +267,9 @@ service cloud.firestore {
       data.paymentLink is string && data.paymentLink.size() >= 1 && data.paymentLink.size() <= 500 &&
       data.paymentInfo is string && data.paymentInfo.size() >= 1 && data.paymentInfo.size() <= 500 &&
       data.invoiceDetails is string && data.invoiceDetails.size() >= 1 && data.invoiceDetails.size() <= 500 &&
+      data.adPaymentAmount is number && data.adPaymentAmount >= 0 &&
+      data.calculatedPlatformFee is number && data.calculatedPlatformFee >= 0 &&
+      data.aliradaTxId is string && data.aliradaTxId.size() <= 128 &&
       data.aliradaSenderUid is string && data.aliradaSenderUid.size() <= 64 &&
       data.aliradaReceiverUid is string && data.aliradaReceiverUid.size() <= 64 &&
       data.aliradaListenerEvent is string && data.aliradaListenerEvent.size() <= 500 &&
@@ -346,6 +385,33 @@ service cloud.firestore {
       (!('resolvedAt' in data) || data.resolvedAt is timestamp);
     }
 
+    function isValidPaymentTransaction(data, txId) {
+      return data.keys().hasAll([
+        'txId', 'mode', 'serviceType', 'clientUid', 'targetUid',
+        'payerUserId', 'receiverUserId', 'payerUniqueName', 'amount', 'points',
+        'widgetCode', 'contentId', 'adId', 'clientInfoNote', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'txId', 'mode', 'serviceType', 'clientUid', 'targetUid',
+        'payerUserId', 'receiverUserId', 'payerUniqueName', 'amount', 'points',
+        'widgetCode', 'contentId', 'adId', 'clientInfoNote', 'createdAt'
+      ]) &&
+      data.txId is string && data.txId == txId &&
+      data.mode in ['p2p', 'p2admin'] &&
+      data.serviceType is string && data.serviceType.size() <= 80 &&
+      data.clientUid is string && data.clientUid.size() <= 128 &&
+      data.targetUid is string && data.targetUid.size() <= 128 &&
+      data.payerUserId is string && data.payerUserId.size() >= 1 && data.payerUserId.size() <= 128 &&
+      data.receiverUserId is string && data.receiverUserId.size() <= 128 &&
+      isValidUniqueName(data.payerUniqueName) &&
+      data.amount is number && data.amount >= 0 &&
+      data.points is number && data.points >= 0 &&
+      data.widgetCode is string && data.widgetCode.size() <= 64 &&
+      data.contentId is string && data.contentId.size() <= 128 &&
+      data.adId is string && data.adId.size() <= 128 &&
+      data.clientInfoNote is string && data.clientInfoNote.size() <= 500 &&
+      data.createdAt is timestamp;
+    }
+
     // ====================
     // Collection Rules
     // ====================
@@ -359,6 +425,12 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidPublicUser(incoming(), userId) &&
         incoming().channelInteractionsCount == 0 &&
+        incoming().adRevenueReceivedTotal == 0 &&
+        incoming().platformFeeOwed == 0 &&
+        incoming().platformFeePaidTotal == 0 &&
+        incoming().feeCycleStartAt == 0 &&
+        incoming().feeDueAt == 0 &&
+        incoming().feeGraceEndsAt == 0 &&
         incoming().canPostContent == true &&
         incoming().canPostAds == true &&
         incoming().blockedUntil == 0 &&
@@ -373,6 +445,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (isOwner(userId) &&
+            userNotBlocked(userId) &&
+            userNotFrozen(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'uniqueName', 'displayName', 'bio', 'avatarUrl', 'country', 'city',
               'publicContact', 'paymentLink', 'aliradaUid', 'updatedAt'
@@ -383,10 +457,66 @@ service cloud.firestore {
             incoming().blockReason == existing().blockReason &&
             incoming().channelInteractionsCount == existing().channelInteractionsCount
           ) ||
+          (isOwner(userId) &&
+            !('platformFeeOwed' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'adRevenueReceivedTotal', 'platformFeeOwed', 'platformFeePaidTotal',
+              'feeCycleStartAt', 'feeDueAt', 'feeGraceEndsAt', 'updatedAt'
+            ]) &&
+            incoming().adRevenueReceivedTotal == 0 &&
+            incoming().platformFeeOwed == 0 &&
+            incoming().platformFeePaidTotal == 0 &&
+            incoming().feeCycleStartAt == 0 &&
+            incoming().feeDueAt == 0 &&
+            incoming().feeGraceEndsAt == 0 &&
+            incoming().canPostContent == existing().canPostContent &&
+            incoming().canPostAds == existing().canPostAds &&
+            incoming().blockedUntil == existing().blockedUntil &&
+            incoming().blockReason == existing().blockReason &&
+            incoming().channelInteractionsCount == existing().channelInteractionsCount
+          ) ||
+          (isOwner(userId) &&
+            userNotBlocked(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'platformFeeOwed', 'platformFeePaidTotal',
+              'feeCycleStartAt', 'feeDueAt', 'feeGraceEndsAt', 'updatedAt'
+            ]) &&
+            incoming().platformFeeOwed == 0 &&
+            incoming().feeCycleStartAt == 0 &&
+            incoming().feeDueAt == 0 &&
+            incoming().feeGraceEndsAt == 0 &&
+            ((!('platformFeePaidTotal' in existing()) && incoming().platformFeePaidTotal >= 0) ||
+              (('platformFeePaidTotal' in existing()) && incoming().platformFeePaidTotal >= existing().platformFeePaidTotal)) &&
+            incoming().canPostContent == existing().canPostContent &&
+            incoming().canPostAds == existing().canPostAds &&
+            incoming().blockedUntil == existing().blockedUntil &&
+            incoming().blockReason == existing().blockReason &&
+            incoming().channelInteractionsCount == existing().channelInteractionsCount
+          ) ||
           (isVerified() &&
             userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['channelInteractionsCount', 'updatedAt']) &&
             incoming().channelInteractionsCount == existing().channelInteractionsCount + 1
+          ) ||
+          (isVerified() &&
+            userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'adRevenueReceivedTotal', 'platformFeeOwed',
+              'feeCycleStartAt', 'feeDueAt', 'feeGraceEndsAt', 'updatedAt'
+            ]) &&
+            ((!('adRevenueReceivedTotal' in existing()) && incoming().adRevenueReceivedTotal > 0) ||
+              (('adRevenueReceivedTotal' in existing()) && incoming().adRevenueReceivedTotal > existing().adRevenueReceivedTotal)) &&
+            ((!('platformFeeOwed' in existing()) && incoming().platformFeeOwed >= 0) ||
+              (('platformFeeOwed' in existing()) && incoming().platformFeeOwed >= existing().platformFeeOwed)) &&
+            ((!('platformFeePaidTotal' in existing()) && incoming().platformFeePaidTotal == 0) ||
+              (('platformFeePaidTotal' in existing()) && incoming().platformFeePaidTotal == existing().platformFeePaidTotal)) &&
+            incoming().canPostContent == existing().canPostContent &&
+            incoming().canPostAds == existing().canPostAds &&
+            incoming().blockedUntil == existing().blockedUntil &&
+            incoming().blockReason == existing().blockReason &&
+            incoming().channelInteractionsCount == existing().channelInteractionsCount
           )
         );
     }
@@ -509,12 +639,14 @@ service cloud.firestore {
           isAdmin() ||
           (isOwner(existing().creatorUid) &&
             userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'mediaUrl', 'deviceFileName', 'deviceFileMime',
               'deviceFileSize', 'quizQuestion', 'quizOptions', 'quizCorrectIndex', 'updatedAt'
             ])
           ) ||
           (userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'dislikesCount', 'updatedAt']) &&
             incoming().likesCount >= existing().likesCount - 1 &&
             incoming().likesCount <= existing().likesCount + 1 &&
@@ -522,6 +654,7 @@ service cloud.firestore {
             incoming().dislikesCount <= existing().dislikesCount + 1
           ) ||
           (userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['interactionsCount', 'responsesCount', 'updatedAt']) &&
             incoming().interactionsCount >= existing().interactionsCount &&
             incoming().interactionsCount <= existing().interactionsCount + 1 &&
@@ -541,6 +674,7 @@ service cloud.firestore {
       allow create: if isValidId(voteId) &&
         isVerified() &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidContentVote(incoming(), voteId) &&
         incoming().uid == request.auth.uid &&
         exists(/databases/$(database)/documents/contents/$(incoming().contentId)) &&
@@ -549,6 +683,7 @@ service cloud.firestore {
       allow update: if isValidId(voteId) &&
         isOwner(existing().uid) &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidContentVote(incoming(), voteId) &&
         incoming().contentId == existing().contentId &&
         incoming().uid == existing().uid &&
@@ -598,6 +733,7 @@ service cloud.firestore {
       allow create: if isValidId(commentId) &&
         isVerified() &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidComment(incoming(), commentId) &&
         incoming().authorUid == request.auth.uid &&
         exists(/databases/$(database)/documents/contents/$(incoming().contentId)) &&
@@ -617,6 +753,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
           isAdmin() ||
           (userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['agreesCount', 'disagreesCount']) &&
             incoming().agreesCount >= existing().agreesCount - 1 &&
             incoming().agreesCount <= existing().agreesCount + 1 &&
@@ -636,6 +773,7 @@ service cloud.firestore {
       allow create: if isValidId(stanceId) &&
         isVerified() &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidCommentStance(incoming(), stanceId) &&
         incoming().uid == request.auth.uid &&
         exists(/databases/$(database)/documents/comments/$(incoming().commentId)) &&
@@ -644,6 +782,7 @@ service cloud.firestore {
       allow update: if isValidId(stanceId) &&
         isOwner(existing().uid) &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidCommentStance(incoming(), stanceId) &&
         incoming().commentId == existing().commentId &&
         incoming().uid == existing().uid &&
@@ -661,6 +800,7 @@ service cloud.firestore {
       allow create: if isValidId(interactionId) &&
         isVerified() &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidInteraction(incoming(), interactionId) &&
         incoming().responderUid == request.auth.uid &&
         exists(/databases/$(database)/documents/contents/$(incoming().contentId)) &&
@@ -686,6 +826,7 @@ service cloud.firestore {
           isAdmin() ||
           (isOwner(existing().creatorUid) &&
             userNotBlocked(request.auth.uid) &&
+            userNotFrozen(request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'outlinedByCreator', 'evaluationText', 'evaluationScore', 'rewardText',
               'certificateIssued', 'certificateCode', 'certificateTitle', 'evaluatedAt'
@@ -705,6 +846,7 @@ service cloud.firestore {
       allow create: if isValidId(reportId) &&
         isVerified() &&
         userNotBlocked(request.auth.uid) &&
+        userNotFrozen(request.auth.uid) &&
         isValidReport(incoming(), reportId) &&
         incoming().reporterUid == request.auth.uid &&
         incoming().status == 'open' &&
@@ -720,6 +862,26 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().resolvedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'resolvedAt']);
+    }
+
+    // 13. Alirada Payment Transactions (P2P & P2 Admin Fee Settlements)
+    match /payment_transactions/{txId} {
+      allow get: if isValidId(txId) && (
+        isAdmin() ||
+        isOwner(existing().payerUserId) ||
+        (existing().receiverUserId != '' && isOwner(existing().receiverUserId))
+      );
+      allow list: if isAdmin() ||
+        (isVerified() && resource.data.payerUserId == request.auth.uid) ||
+        (isVerified() && resource.data.receiverUserId == request.auth.uid);
+
+      allow create: if isValidId(txId) &&
+        isVerified() &&
+        userNotBlocked(request.auth.uid) &&
+        isValidPaymentTransaction(incoming(), txId) &&
+        incoming().payerUserId == request.auth.uid &&
+        (incoming().mode == 'p2admin' || userNotFrozen(request.auth.uid)) &&
+        incoming().createdAt == request.time;
     }
   }
 }

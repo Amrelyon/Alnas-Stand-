@@ -9,13 +9,19 @@
         "uniqueName": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "bio": { "type": "string", "maxLength": 500 },
-        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "avatarUrl": { "type": "string", "maxLength": 120000 },
         "country": { "type": "string", "maxLength": 80 },
         "city": { "type": "string", "maxLength": 80 },
         "publicContact": { "type": "string", "maxLength": 200 },
         "paymentLink": { "type": "string", "maxLength": 500 },
         "aliradaUid": { "type": "string", "maxLength": 64 },
         "channelInteractionsCount": { "type": "number" },
+        "adRevenueReceivedTotal": { "type": "number" },
+        "platformFeeOwed": { "type": "number" },
+        "platformFeePaidTotal": { "type": "number" },
+        "feeCycleStartAt": { "type": "number" },
+        "feeDueAt": { "type": "number" },
+        "feeGraceEndsAt": { "type": "number" },
         "canPostContent": { "type": "boolean" },
         "canPostAds": { "type": "boolean" },
         "blockedUntil": { "type": "number" },
@@ -35,6 +41,12 @@
         "paymentLink",
         "aliradaUid",
         "channelInteractionsCount",
+        "adRevenueReceivedTotal",
+        "platformFeeOwed",
+        "platformFeePaidTotal",
+        "feeCycleStartAt",
+        "feeDueAt",
+        "feeGraceEndsAt",
         "canPostContent",
         "canPostAds",
         "blockedUntil",
@@ -94,11 +106,17 @@
     },
     "PlatformSettings": {
       "title": "PlatformSettings",
-      "description": "Admin-managed Alirada JS SDK payment buttons and listener configuration.",
+      "description": "Admin-managed Alirada JS SDK payment widgets, fee percentage, and listener configuration.",
       "type": "object",
       "properties": {
         "platformAliradaUid": { "type": "string", "maxLength": 64 },
         "sdkScriptUrl": { "type": "string", "maxLength": 500 },
+        "platformFeePercent": { "type": "number" },
+        "p2pWidgetCode": { "type": "string", "maxLength": 64 },
+        "p2pWidgetToken": { "type": "string", "maxLength": 4000 },
+        "p2AdminWidgetCode": { "type": "string", "maxLength": 64 },
+        "p2AdminWidgetToken": { "type": "string", "maxLength": 4000 },
+        "listenerEventType": { "type": "string", "maxLength": 80 },
         "platformFeeButtonLabel": { "type": "string", "maxLength": 100 },
         "platformFeeAmount": { "type": "string", "maxLength": 40 },
         "platformFeeButtonSnippet": { "type": "string", "maxLength": 4000 },
@@ -112,6 +130,12 @@
       "required": [
         "platformAliradaUid",
         "sdkScriptUrl",
+        "platformFeePercent",
+        "p2pWidgetCode",
+        "p2pWidgetToken",
+        "p2AdminWidgetCode",
+        "p2AdminWidgetToken",
+        "listenerEventType",
         "platformFeeButtonLabel",
         "platformFeeAmount",
         "platformFeeButtonSnippet",
@@ -192,13 +216,14 @@
     },
     "AdCardItem": {
       "title": "AdCardItem",
-      "description": "User-submitted ad slide attached to a content item with payment invoice and decency attestation.",
+      "description": "User-submitted ad slide attached to a content item with payment invoice, receiver fee calculation, and decency attestation.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "advertiserUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "advertiserUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "paymentReceiverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "linkUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
         "mediaType": { "type": "string", "enum": ["image", "video", "device_file"] },
@@ -208,6 +233,9 @@
         "paymentLink": { "type": "string", "minLength": 1, "maxLength": 500 },
         "paymentInfo": { "type": "string", "minLength": 1, "maxLength": 500 },
         "invoiceDetails": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "adPaymentAmount": { "type": "number" },
+        "calculatedPlatformFee": { "type": "number" },
+        "aliradaTxId": { "type": "string", "maxLength": 128 },
         "aliradaSenderUid": { "type": "string", "maxLength": 64 },
         "aliradaReceiverUid": { "type": "string", "maxLength": 64 },
         "aliradaListenerEvent": { "type": "string", "maxLength": 500 },
@@ -220,6 +248,7 @@
         "contentId",
         "advertiserUid",
         "advertiserUniqueName",
+        "paymentReceiverUid",
         "title",
         "linkUrl",
         "mediaType",
@@ -229,6 +258,9 @@
         "paymentLink",
         "paymentInfo",
         "invoiceDetails",
+        "adPaymentAmount",
+        "calculatedPlatformFee",
+        "aliradaTxId",
         "aliradaSenderUid",
         "aliradaReceiverUid",
         "aliradaListenerEvent",
@@ -383,12 +415,51 @@
         "createdAt",
         "resolvedAt"
       ]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Recorded Alirada P2P or Platform Fee payment trigger transaction.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["p2p", "p2admin"] },
+        "serviceType": { "type": "string", "maxLength": 80 },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "payerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiverUserId": { "type": "string", "maxLength": 128 },
+        "payerUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "amount": { "type": "number" },
+        "points": { "type": "number" },
+        "widgetCode": { "type": "string", "maxLength": 64 },
+        "contentId": { "type": "string", "maxLength": 128 },
+        "adId": { "type": "string", "maxLength": 128 },
+        "clientInfoNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "txId",
+        "mode",
+        "serviceType",
+        "clientUid",
+        "targetUid",
+        "payerUserId",
+        "receiverUserId",
+        "payerUniqueName",
+        "amount",
+        "points",
+        "widgetCode",
+        "contentId",
+        "adId",
+        "clientInfoNote",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
     "/users_public/{userId}": {
       "schema": { "$ref": "#/entities/PublicUser" },
-      "description": "Public user profiles and creator channel metadata."
+      "description": "Public user profiles, creator channel metadata, and monthly platform fee obligation status."
     },
     "/users_private/{userId}": {
       "schema": { "$ref": "#/entities/PrivateUser" },
@@ -408,7 +479,7 @@
     },
     "/platform_settings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformSettings" },
-      "description": "Admin-managed Alirada JS SDK Payment buttons and listener settings."
+      "description": "Admin-managed Alirada JS SDK Payment widgets, platform fee %, and listener settings."
     },
     "/contents/{contentId}": {
       "schema": { "$ref": "#/entities/ContentItem" },
@@ -437,6 +508,10 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/ModerationReport" },
       "description": "Reports of content or ads queued for admin review."
+    },
+    "/payment_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Recorded Alirada P2P and P2 Admin fee payment transactions."
     }
   }
 }

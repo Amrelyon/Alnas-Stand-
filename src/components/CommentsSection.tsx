@@ -3,8 +3,9 @@ import { ThumbsUp, ThumbsDown, Reply, Send } from 'lucide-react';
 import { doc, increment, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { CommentItem, CommentStance, ContentItem, PublicUser } from '../types';
-import { extractTagsFromText, generateSafeId } from '../utils/media';
+import { extractTagsFromText, generateSafeId, isAccountFrozen } from '../utils/media';
 import { TagMentionInput } from './TagMentionInput';
+import { UserAvatar } from './UserAvatar';
 
 interface CommentsSectionProps {
   content: ContentItem;
@@ -71,6 +72,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   }, [comments]);
 
   const isCreator = Boolean(currentUser && currentUser.uid === content.creatorUid);
+  const frozen = isAccountFrozen(currentUser);
 
   const handlePostComment = async (parentCommentId = '') => {
     if (!currentUser) {
@@ -81,6 +83,10 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
     if (!rawText.trim()) return;
     setErrorMsg('');
 
+    if (frozen) {
+      setErrorMsg('Your account is frozen until your overdue monthly platform fee is paid.');
+      return;
+    }
     if (currentUser.blockedUntil && currentUser.blockedUntil > Date.now()) {
       setErrorMsg('Your account is temporarily blocked from commenting.');
       return;
@@ -131,6 +137,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
       return;
     }
     if (currentUser.blockedUntil && currentUser.blockedUntil > Date.now()) return;
+    if (frozen) return;
 
     const stanceId = `${comment.id}_${currentUser.uid}`;
     const existing = userStances.get(comment.id);
@@ -198,6 +205,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
     const myStance = userStances.get(item.id)?.stance;
     const isTopOpinion = topAgreedId === item.id;
     const replies = isReply ? [] : repliesByParent.get(item.id) || [];
+    const authorProfile = usersByUniqueName.get(item.authorUniqueName.toLowerCase());
 
     return (
       <div
@@ -218,9 +226,16 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateProfile(item.authorUid)}
-                className="font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
+                className="inline-flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
               >
-                {item.authorDisplayName} (@{item.authorUniqueName})
+                <UserAvatar
+                  avatarUrl={authorProfile?.avatarUrl}
+                  displayName={item.authorDisplayName}
+                  size="xs"
+                />
+                <span>
+                  {item.authorDisplayName} (@{item.authorUniqueName})
+                </span>
               </button>
               {item.isCreatorReply && (
                 <>
@@ -306,7 +321,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
               </button>
               <button
                 type="button"
-                disabled={posting || !replyText.trim()}
+                disabled={posting || frozen || !replyText.trim()}
                 onClick={() => handlePostComment(item.id)}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#D4AF37] text-[#141518] text-xs font-semibold disabled:opacity-60"
               >
@@ -347,7 +362,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
         <div className="flex justify-end">
           <button
             type="button"
-            disabled={posting || !commentText.trim()}
+            disabled={posting || frozen || !commentText.trim()}
             onClick={() => handlePostComment('')}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-50 text-[#141518] text-xs font-semibold transition-colors"
           >

@@ -15,6 +15,7 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Lock,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
@@ -25,6 +26,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -40,6 +42,12 @@ import {
 } from './firebase';
 import {
   CONTENT_CATEGORIES,
+  DEFAULT_ALIRADA_LISTENER_EVENT,
+  DEFAULT_ALIRADA_P2ADMIN_TOKEN,
+  DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE,
+  DEFAULT_ALIRADA_P2P_TOKEN,
+  DEFAULT_ALIRADA_P2P_WIDGET_CODE,
+  DEFAULT_ALIRADA_SDK_URL,
   type AdCardItem,
   type CommentItem,
   type CommentStance,
@@ -52,7 +60,7 @@ import {
   type PublicUser,
   type ThemeMode,
 } from './types';
-import { generateSafeId, sanitizeUniqueName } from './utils/media';
+import { generateSafeId, isAccountFrozen, sanitizeUniqueName } from './utils/media';
 import { useDevicePresence } from './hooks/usePresence';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ContentCard } from './components/ContentCard';
@@ -60,17 +68,24 @@ import { PublishContentView } from './components/PublishContentView';
 import { RankingsView } from './components/RankingsView';
 import { UserProfileView } from './components/UserProfileView';
 import { AdminConsoleView } from './components/AdminConsoleView';
+import { UserAvatar } from './components/UserAvatar';
 
 const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
-  platformAliradaUid: 'ALR-ALNAS-STAND-01',
-  sdkScriptUrl: '',
-  platformFeeButtonLabel: 'Pay Platform Fee (Alirada)',
-  platformFeeAmount: '$15.00',
-  platformFeeButtonSnippet: 'AliradaSDK.renderButton({ type: "platform_fee", listener: "alirada_platform_fee_tx" })',
-  platformFeeListenerField: 'alirada_platform_fee_tx',
-  userDealingButtonLabel: 'Pay User Dealing (Alirada)',
-  userDealingButtonSnippet: 'AliradaSDK.renderButton({ type: "user_dealing", listener: "alirada_user_dealing_tx" })',
-  userDealingListenerField: 'alirada_user_dealing_tx',
+  platformAliradaUid: 'UID-1',
+  sdkScriptUrl: DEFAULT_ALIRADA_SDK_URL,
+  platformFeePercent: 20,
+  p2pWidgetCode: DEFAULT_ALIRADA_P2P_WIDGET_CODE,
+  p2pWidgetToken: DEFAULT_ALIRADA_P2P_TOKEN,
+  p2AdminWidgetCode: DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE,
+  p2AdminWidgetToken: DEFAULT_ALIRADA_P2ADMIN_TOKEN,
+  listenerEventType: DEFAULT_ALIRADA_LISTENER_EVENT,
+  platformFeeButtonLabel: 'Quick Pay Platform Fee with Alirada',
+  platformFeeAmount: '20% Monthly',
+  platformFeeButtonSnippet: 'window.AliradaPayWidget.open({ widgetCode: "GPW-E9TP-5834" })',
+  platformFeeListenerField: DEFAULT_ALIRADA_LISTENER_EVENT,
+  userDealingButtonLabel: 'Quick Pay with Alirada',
+  userDealingButtonSnippet: 'window.AliradaPayWidget.open({ widgetCode: "GPW-ND0D-6126" })',
+  userDealingListenerField: DEFAULT_ALIRADA_LISTENER_EVENT,
   updatedBy: 'system',
 };
 
@@ -183,6 +198,12 @@ function AlnasStandApp() {
               paymentLink: '',
               aliradaUid: '',
               channelInteractionsCount: 0,
+              adRevenueReceivedTotal: 0,
+              platformFeeOwed: 0,
+              platformFeePaidTotal: 0,
+              feeCycleStartAt: 0,
+              feeDueAt: 0,
+              feeGraceEndsAt: 0,
               canPostContent: true,
               canPostAds: true,
               blockedUntil: 0,
@@ -198,6 +219,19 @@ function AlnasStandApp() {
               updatedAt: serverTimestamp(),
             });
             await batch.commit();
+          } else {
+            const existingData = userPubSnap.data();
+            if (typeof existingData.platformFeeOwed !== 'number') {
+              await updateDoc(userPubRef, {
+                adRevenueReceivedTotal: Number(existingData.adRevenueReceivedTotal || 0),
+                platformFeeOwed: Number(existingData.platformFeeOwed || 0),
+                platformFeePaidTotal: Number(existingData.platformFeePaidTotal || 0),
+                feeCycleStartAt: Number(existingData.feeCycleStartAt || 0),
+                feeDueAt: Number(existingData.feeDueAt || 0),
+                feeGraceEndsAt: Number(existingData.feeGraceEndsAt || 0),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
         } catch (err) {
           console.error('User setup error:', err);
@@ -249,7 +283,10 @@ function AlnasStandApp() {
       doc(db, 'platform_settings', 'alirada_config'),
       (snap) => {
         if (snap.exists()) {
-          setPlatformSettings(snap.data() as PlatformSettings);
+          setPlatformSettings({
+            ...DEFAULT_PLATFORM_SETTINGS,
+            ...(snap.data() as Partial<PlatformSettings>),
+          });
         }
       },
       () => {
@@ -311,6 +348,8 @@ function AlnasStandApp() {
     if (!fbUser) return null;
     return users.find((u) => u.uid === fbUser.uid) || null;
   }, [fbUser, users]);
+
+  const isFrozen = isAccountFrozen(currentUser);
 
   const usersById = useMemo(() => {
     const map = new Map<string, PublicUser>();
@@ -378,6 +417,7 @@ function AlnasStandApp() {
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser || !reportTarget || !reportReason.trim()) return;
+    if (isAccountFrozen(currentUser)) return;
     setReportSubmitting(true);
     try {
       const reportId = generateSafeId('rpt');
@@ -521,8 +561,15 @@ function AlnasStandApp() {
           {fbUser ? (
             <div className="space-y-2">
               {!sidebarCollapsed && (
-                <div className="px-1 text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                  {currentUser ? `@${currentUser.uniqueName}` : fbUser.email}
+                <div className="px-1 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <UserAvatar
+                    avatarUrl={currentUser?.avatarUrl || fbUser.photoURL || ''}
+                    displayName={currentUser?.displayName || fbUser.displayName || 'Member'}
+                    size="xs"
+                  />
+                  <span className="truncate">
+                    {currentUser ? `@${currentUser.uniqueName}` : fbUser.email}
+                  </span>
                 </div>
               )}
               <button
@@ -611,6 +658,33 @@ function AlnasStandApp() {
               <span>{authError}</span>
               <button type="button" onClick={() => setAuthError('')}>
                 <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {isFrozen && currentUser && (
+            <div className="rounded-2xl border border-rose-500/60 bg-rose-50/90 dark:bg-rose-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-rose-800 dark:text-rose-200">
+                    Account Frozen — Monthly Platform Fee Overdue ($
+                    {Number(currentUser.platformFeeOwed || 0).toFixed(2)})
+                  </p>
+                  <p className="text-xs text-rose-700 dark:text-rose-300">
+                    Your 7-day payment window expired. All actions are disabled and only your platform fee payment remains available until paid.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProfileUid(currentUser.uid);
+                  setNavView('profile');
+                }}
+                className="px-4 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold whitespace-nowrap self-start sm:self-center"
+              >
+                Pay Platform Fee
               </button>
             </div>
           )}
@@ -774,6 +848,7 @@ function AlnasStandApp() {
                           handleSignIn();
                           return;
                         }
+                        if (isAccountFrozen(currentUser)) return;
                         setReportTarget(target);
                       }}
                       registerLocalFile={registerLocalFile}
@@ -809,9 +884,11 @@ function AlnasStandApp() {
             <UserProfileView
               profileUid={selectedProfileUid}
               currentUser={currentUser}
+              currentEmail={(fbUser?.email || '').toLowerCase()}
               users={users}
               contents={contents}
               interactions={interactions}
+              platformSettings={platformSettings}
               onSelectProfile={(uid) => setSelectedProfileUid(uid)}
               onSelectContent={handleSelectContent}
               onRequireSignIn={handleSignIn}

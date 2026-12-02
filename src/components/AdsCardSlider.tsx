@@ -9,15 +9,31 @@ import {
   X,
   Upload,
 } from 'lucide-react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { AdCardItem, PlatformSettings, PublicUser } from '../types';
-import { checkDecencyLocal, generateSafeId, isSafeHttpUrl } from '../utils/media';
+import {
+  GRACE_DAYS_MS,
+  MONTH_MS,
+  type AdCardItem,
+  type PaymentTransaction,
+  type PlatformSettings,
+  type PublicUser,
+} from '../types';
+import {
+  checkDecencyLocal,
+  generateSafeId,
+  isAccountFrozen,
+  isSafeHttpUrl,
+  roundCurrency,
+} from '../utils/media';
 import { DeviceMediaFrame } from './DeviceMediaFrame';
 import { AliradaPaymentWidget } from './AliradaPaymentWidget';
 
 interface AdsCardSliderProps {
   contentId: string;
+  contentCreatorUid: string;
+  contentCreatorUniqueName: string;
+  creatorProfile?: PublicUser;
   ads: AdCardItem[];
   currentUser: PublicUser | null;
   platformSettings: PlatformSettings;
@@ -33,6 +49,9 @@ interface AdsCardSliderProps {
 
 export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   contentId,
+  contentCreatorUid,
+  contentCreatorUniqueName,
+  creatorProfile,
   ads,
   currentUser,
   platformSettings,
@@ -53,11 +72,11 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   const [paymentLink, setPaymentLink] = useState('');
   const [paymentInfo, setPaymentInfo] = useState('');
   const [invoiceDetails, setInvoiceDetails] = useState('');
-  const [useAlirada, setUseAlirada] = useState(false);
+  const [adPaymentAmountInput, setAdPaymentAmountInput] = useState('25');
+  const [useAlirada, setUseAlirada] = useState(true);
   const [aliradaSenderUid, setAliradaSenderUid] = useState(currentUser?.aliradaUid || '');
-  const [aliradaReceiverUid, setAliradaReceiverUid] = useState(
-    platformSettings.platformAliradaUid || ''
-  );
+  const [aliradaReceiverUid, setAliradaReceiverUid] = useState(creatorProfile?.aliradaUid || '');
+  const [aliradaTxId, setAliradaTxId] = useState('');
   const [aliradaListenerEvent, setAliradaListenerEvent] = useState('');
   const [decencyConfirmed, setDecencyConfirmed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -66,26 +85,47 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
   const safeIndex = ads.length > 0 ? activeIndex % ads.length : 0;
   const activeAd = ads[safeIndex];
 
+  const frozen = isAccountFrozen(currentUser);
   const canPostAds = Boolean(
     currentUser &&
       currentUser.canPostAds &&
-      (!currentUser.blockedUntil || currentUser.blockedUntil <= Date.now())
+      (!currentUser.blockedUntil || currentUser.blockedUntil <= Date.now()) &&
+      !frozen
   );
+
+  const feePercent = platformSettings.platformFeePercent ?? 20;
+  const parsedAdPayment = Math.max(0, roundCurrency(Number(adPaymentAmountInput) || 0));
+  const calculatedPlatformFee = roundCurrency(parsedAdPayment * (feePercent / 100));
 
   const handleOpenAdd = () => {
     if (!currentUser) {
       onRequireSignIn();
       return;
     }
+    if (frozen) {
+      setErrorMsg('Your account is frozen until you pay your overdue monthly platform fee.');
+    }
     setAliradaSenderUid(currentUser.aliradaUid || '');
-    setAliradaReceiverUid(platformSettings.platformAliradaUid || '');
+    setAliradaReceiverUid(creatorProfile?.aliradaUid || contentCreatorUid);
     setShowAddModal(true);
+  };
+
+  const handleAliradaCaptured = (summary: string, tx?: PaymentTransaction) => {
+    setAliradaListenerEvent(summary);
+    if (tx?.txId) {
+      setAliradaTxId(tx.txId);
+    }
   };
 
   const handleSubmitAd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
     setErrorMsg('');
+
+    if (frozen) {
+      setErrorMsg('Your account is frozen due to an overdue monthly platform fee. Pay the platform fee in your Profile first.');
+      return;
+    }
 
     if (!canPostAds) {
       setErrorMsg('Your account is currently restricted from posting ads.');
@@ -141,6 +181,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
         contentId,
         advertiserUid: currentUser.uid,
         advertiserUniqueName: currentUser.uniqueName,
+        paymentReceiverUid: contentCreatorUid,
         title: title.trim().slice(0, 120),
         linkUrl: linkUrl.trim().slice(0, 500),
         mediaType,
@@ -150,6 +191,9 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
         paymentLink: paymentLink.trim().slice(0, 500),
         paymentInfo: paymentInfo.trim().slice(0, 500),
         invoiceDetails: invoiceDetails.trim().slice(0, 500),
+        adPaymentAmount: parsedAdPayment,
+        calculatedPlatformFee,
+        aliradaTxId: useAlirada ? aliradaTxId.trim().slice(0, 128) : '',
         aliradaSenderUid: useAlirada ? aliradaSenderUid.trim().slice(0, 64) : '',
         aliradaReceiverUid: useAlirada ? aliradaReceiverUid.trim().slice(0, 64) : '',
         aliradaListenerEvent: useAlirada ? aliradaListenerEvent.trim().slice(0, 500) : '',
@@ -158,8 +202,45 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
         createdAt: serverTimestamp(),
       };
 
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'ads', adId), payload);
+
+      // Update the ad payment receiver's cumulative revenue & calculated platform fee owed
+      if (parsedAdPayment > 0) {
+        const receiverRef = doc(db, 'users_public', contentCreatorUid);
+        let receiverData = creatorProfile;
+        if (!receiverData) {
+          const receiverSnap = await getDoc(receiverRef);
+          if (receiverSnap.exists()) {
+            receiverData = receiverSnap.data() as PublicUser;
+          }
+        }
+        if (receiverData) {
+          const prevRevenue = Number(receiverData.adRevenueReceivedTotal || 0);
+          const prevFeeOwed = Number(receiverData.platformFeeOwed || 0);
+          const now = Date.now();
+          const existingCycleStart = Number(receiverData.feeCycleStartAt || 0);
+          const existingDueAt = Number(receiverData.feeDueAt || 0);
+          const existingGraceEndsAt = Number(receiverData.feeGraceEndsAt || 0);
+
+          const nextCycleStart = existingCycleStart > 0 ? existingCycleStart : now;
+          const nextDueAt = existingDueAt > 0 ? existingDueAt : now + MONTH_MS;
+          const nextGraceEndsAt =
+            existingGraceEndsAt > 0 ? existingGraceEndsAt : nextDueAt + GRACE_DAYS_MS;
+
+          batch.update(receiverRef, {
+            adRevenueReceivedTotal: roundCurrency(prevRevenue + parsedAdPayment),
+            platformFeeOwed: roundCurrency(prevFeeOwed + calculatedPlatformFee),
+            feeCycleStartAt: nextCycleStart,
+            feeDueAt: nextDueAt,
+            feeGraceEndsAt: nextGraceEndsAt,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
       try {
-        await setDoc(doc(db, 'ads', adId), payload);
+        await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `ads/${adId}`);
       }
@@ -171,6 +252,8 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
       setPaymentLink('');
       setPaymentInfo('');
       setInvoiceDetails('');
+      setAdPaymentAmountInput('25');
+      setAliradaTxId('');
       setAliradaListenerEvent('');
       setDecencyConfirmed(false);
       setShowAddModal(false);
@@ -216,8 +299,9 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
 
           <button
             type="button"
+            disabled={Boolean(currentUser && !canPostAds)}
             onClick={handleOpenAdd}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-50 text-[#141518] text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Ad
@@ -268,6 +352,15 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
               <span>By @{activeAd.advertiserUniqueName}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">Invoice: {activeAd.invoiceDetails}</span>
+              {Number(activeAd.adPaymentAmount || 0) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-[#B48612] dark:text-[#E2BE53]">
+                    Ad Payment: ${Number(activeAd.adPaymentAmount).toFixed(2)} (Fee: $
+                    {Number(activeAd.calculatedPlatformFee || 0).toFixed(2)})
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -295,7 +388,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
               No ads attached to this video yet
             </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Add a video or image ad with payment invoice details and decency compliance.
+              Add a video or image ad with P2P payment, invoice details, and decency compliance.
             </p>
           </div>
         </div>
@@ -394,7 +487,22 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                    Ad Payment Amount ($)
+                  </span>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={adPaymentAmountInput}
+                    onChange={(e) => setAdPaymentAmountInput(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
+                  />
+                </label>
+
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Payment Link</span>
                   <input
@@ -415,10 +523,21 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                     value={invoiceDetails}
                     onChange={(e) => setInvoiceDetails(e.target.value)}
                     maxLength={500}
-                    placeholder="INV-2026-0412 · $25.00"
+                    placeholder="INV-2026-0412"
                     className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
                   />
                 </label>
+              </div>
+
+              {/* Calculated Receiver Fee Box */}
+              <div className="rounded-lg border border-[#D4AF37]/40 bg-amber-50/40 dark:bg-[#181A1E] px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="text-zinc-700 dark:text-zinc-300">
+                  Receiver (@{contentCreatorUniqueName}):{' '}
+                  <strong className="font-mono-tabular">${parsedAdPayment.toFixed(2)}</strong>
+                </span>
+                <span className="font-mono-tabular font-semibold text-[#B48612] dark:text-[#E2BE53]">
+                  Platform Fee ({feePercent}% due monthly by receiver): ${calculatedPlatformFee.toFixed(2)}
+                </span>
               </div>
 
               <label className="block space-y-1">
@@ -441,19 +560,24 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                     onChange={(e) => setUseAlirada(e.target.checked)}
                     className="accent-[#D4AF37]"
                   />
-                  Include Alirada JS SDK Platform Fee Payment
+                  Pay Receiver via Alirada User-to-User Widget (P2P · GPW-ND0D-6126)
                 </label>
               </div>
 
               {useAlirada && (
                 <AliradaPaymentWidget
-                  mode="platform_fee"
+                  mode="user_dealing"
                   settings={platformSettings}
                   senderUid={aliradaSenderUid}
                   receiverUid={aliradaReceiverUid}
                   onSenderUidChange={setAliradaSenderUid}
                   onReceiverUidChange={setAliradaReceiverUid}
-                  onListenerCaptured={setAliradaListenerEvent}
+                  onListenerCaptured={handleAliradaCaptured}
+                  currentUser={currentUser}
+                  receiverUserId={contentCreatorUid}
+                  contentId={contentId}
+                  amountValue={parsedAdPayment}
+                  amountLabel={`$${parsedAdPayment.toFixed(2)} to @${contentCreatorUniqueName}`}
                 />
               )}
 
@@ -487,7 +611,7 @@ export const AdsCardSlider: React.FC<AdsCardSliderProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !canPostAds}
                   className="px-5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-60 text-[#141518] text-xs font-semibold transition-colors"
                 >
                   {submitting ? 'Publishing Ad...' : 'Publish Ad Card'}

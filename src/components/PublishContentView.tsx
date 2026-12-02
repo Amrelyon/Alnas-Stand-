@@ -12,6 +12,7 @@ import {
 import {
   generateSafeId,
   inferMediaKindFromFile,
+  isAccountFrozen,
   isSafeHttpUrl,
   parseYouTubeEmbedUrl,
 } from '../utils/media';
@@ -65,9 +66,11 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
     );
   }
 
+  const frozen = isAccountFrozen(currentUser);
   const isRestricted =
     !currentUser.canPostContent ||
-    (currentUser.blockedUntil && currentUser.blockedUntil > Date.now());
+    (currentUser.blockedUntil && currentUser.blockedUntil > Date.now()) ||
+    frozen;
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,8 +179,10 @@ export const PublishContentView: React.FC<PublishContentViewProps> = ({
 
       {isRestricted && (
         <div className="p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-sm text-rose-700 dark:text-rose-300">
-          Content publishing is currently disabled on your account.
-          {currentUser.blockReason ? ` Reason: ${currentUser.blockReason}` : ''}
+          {frozen
+            ? 'Your account is frozen because your monthly platform fee is overdue past the 7-day payment window. Only platform fee payment in your Profile remains available until paid.'
+            : 'Content publishing is currently disabled on your account.'}
+          {!frozen && currentUser.blockReason ? ` Reason: ${currentUser.blockReason}` : ''}
         </div>
       )}
 

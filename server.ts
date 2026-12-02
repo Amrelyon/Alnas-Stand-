@@ -209,6 +209,35 @@ async function startServer() {
     res.json({ allowed: true });
   });
 
+  const aliradaTriggerLog: Array<Record<string, unknown>> = [];
+
+  app.post('/api/alirada/trigger', (req, res) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const txId = typeof body?.tx_id === 'string' ? body.tx_id.trim().slice(0, 128) : '';
+    const clientUid = typeof body?.client_uid === 'string' ? body.client_uid.trim().slice(0, 128) : '';
+    const targetUid = typeof body?.target_uid === 'string' ? body.target_uid.trim().slice(0, 128) : '';
+    const serviceType = typeof body?.service_type === 'string' ? body.service_type.trim().slice(0, 80) : '';
+    const points = typeof body?.points === 'number' ? body.points : Number(body?.points || 0) || 0;
+
+    if (!txId) {
+      res.status(400).json({ ok: false, error: 'Missing tx_id in Alirada widget trigger payload.' });
+      return;
+    }
+
+    const entry = {
+      tx_id: txId,
+      service_type: serviceType,
+      client_uid: clientUid,
+      target_uid: targetUid,
+      points,
+      recordedAt: new Date().toISOString(),
+    };
+    aliradaTriggerLog.unshift(entry);
+    if (aliradaTriggerLog.length > 200) aliradaTriggerLog.length = 200;
+
+    res.json({ ok: true, ...entry });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

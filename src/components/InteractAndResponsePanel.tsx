@@ -26,7 +26,7 @@ import type {
   PlatformSettings,
   PublicUser,
 } from '../types';
-import { generateSafeId, isSafeHttpUrl } from '../utils/media';
+import { generateSafeId, isAccountFrozen, isSafeHttpUrl } from '../utils/media';
 import { DeviceMediaFrame } from './DeviceMediaFrame';
 import { AliradaPaymentWidget } from './AliradaPaymentWidget';
 import { CertificateModal } from './CertificateModal';
@@ -102,6 +102,7 @@ export const InteractAndResponsePanel: React.FC<InteractAndResponsePanelProps> =
   const [printingRecord, setPrintingRecord] = useState<InteractionRecord | null>(null);
 
   const isCreator = Boolean(currentUser && currentUser.uid === content.creatorUid);
+  const frozen = isAccountFrozen(currentUser);
 
   const sortedInteractions = [...interactions].sort((a, b) => {
     if (a.outlinedByCreator !== b.outlinedByCreator) {
@@ -117,6 +118,11 @@ export const InteractAndResponsePanel: React.FC<InteractAndResponsePanelProps> =
       return;
     }
     setErrorMsg('');
+
+    if (frozen) {
+      setErrorMsg('Your account is frozen until your overdue monthly platform fee is paid.');
+      return;
+    }
 
     if (currentUser.blockedUntil && currentUser.blockedUntil > Date.now()) {
       setErrorMsg('Your account is temporarily blocked from submitting interactions.');
@@ -243,6 +249,7 @@ export const InteractAndResponsePanel: React.FC<InteractAndResponsePanelProps> =
   };
 
   const handleSaveEvaluation = async (rec: InteractionRecord) => {
+    if (frozen) return;
     setEvalSaving(true);
     try {
       const certCode = evalIssueCert
@@ -548,6 +555,10 @@ export const InteractAndResponsePanel: React.FC<InteractAndResponsePanelProps> =
                       onSenderUidChange={setAliradaSenderUid}
                       onReceiverUidChange={setAliradaReceiverUid}
                       onListenerCaptured={setAliradaListenerEvent}
+                      currentUser={currentUser}
+                      receiverUserId={content.creatorUid}
+                      contentId={content.id}
+                      amountValue={Number(paymentAmount.replace(/[^0-9.]/g, '')) || 0}
                       amountLabel={paymentAmount}
                     />
                   )}
@@ -564,11 +575,16 @@ export const InteractAndResponsePanel: React.FC<InteractAndResponsePanelProps> =
               />
 
               {errorMsg && <p className="text-xs text-rose-500">{errorMsg}</p>}
+              {frozen && (
+                <p className="text-xs text-rose-500">
+                  Account frozen until overdue monthly platform fee is paid in your Profile.
+                </p>
+              )}
 
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || frozen}
                   className="px-5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] disabled:opacity-60 text-[#141518] text-xs font-semibold transition-colors"
                 >
                   {submitting ? 'Recording...' : 'Submit Interaction'}

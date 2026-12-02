@@ -7,24 +7,38 @@ import {
   Flag,
   CreditCard,
   Trash2,
+  Lock,
+  Percent,
+  Receipt,
 } from 'lucide-react';
 import {
   collection,
   deleteDoc,
   doc,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type {
-  AdminInvite,
-  ModerationReport,
-  PlatformSettings,
-  PublicUser,
+import {
+  DEFAULT_ALIRADA_LISTENER_EVENT,
+  DEFAULT_ALIRADA_P2ADMIN_TOKEN,
+  DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE,
+  DEFAULT_ALIRADA_P2P_TOKEN,
+  DEFAULT_ALIRADA_P2P_WIDGET_CODE,
+  DEFAULT_ALIRADA_SDK_URL,
+  type AdminInvite,
+  type ModerationReport,
+  type PaymentTransaction,
+  type PlatformSettings,
+  type PublicUser,
 } from '../types';
+import { getFeeAccountStatus, roundCurrency } from '../utils/media';
+import { UserAvatar } from './UserAvatar';
 
 interface AdminConsoleViewProps {
   currentUser: PublicUser | null;
@@ -43,6 +57,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 }) => {
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [adminMsg, setAdminMsg] = useState('');
 
@@ -51,11 +66,32 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [blockHours, setBlockHours] = useState<number>(24);
   const [blockReason, setBlockReason] = useState('');
 
-  // Alirada JS SDK Payment Config state
+  // Alirada JS SDK & Platform Fee Config state
   const [platformAliradaUid, setPlatformAliradaUid] = useState(
     platformSettings.platformAliradaUid
   );
-  const [sdkScriptUrl, setSdkScriptUrl] = useState(platformSettings.sdkScriptUrl);
+  const [sdkScriptUrl, setSdkScriptUrl] = useState(
+    platformSettings.sdkScriptUrl || DEFAULT_ALIRADA_SDK_URL
+  );
+  const [platformFeePercent, setPlatformFeePercent] = useState<number>(
+    platformSettings.platformFeePercent ?? 20
+  );
+  const [listenerEventType, setListenerEventType] = useState(
+    platformSettings.listenerEventType || DEFAULT_ALIRADA_LISTENER_EVENT
+  );
+  const [p2pWidgetCode, setP2pWidgetCode] = useState(
+    platformSettings.p2pWidgetCode || DEFAULT_ALIRADA_P2P_WIDGET_CODE
+  );
+  const [p2pWidgetToken, setP2pWidgetToken] = useState(
+    platformSettings.p2pWidgetToken || DEFAULT_ALIRADA_P2P_TOKEN
+  );
+  const [p2AdminWidgetCode, setP2AdminWidgetCode] = useState(
+    platformSettings.p2AdminWidgetCode || DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE
+  );
+  const [p2AdminWidgetToken, setP2AdminWidgetToken] = useState(
+    platformSettings.p2AdminWidgetToken || DEFAULT_ALIRADA_P2ADMIN_TOKEN
+  );
+
   const [platformFeeButtonLabel, setPlatformFeeButtonLabel] = useState(
     platformSettings.platformFeeButtonLabel
   );
@@ -82,7 +118,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   useEffect(() => {
     setPlatformAliradaUid(platformSettings.platformAliradaUid);
-    setSdkScriptUrl(platformSettings.sdkScriptUrl);
+    setSdkScriptUrl(platformSettings.sdkScriptUrl || DEFAULT_ALIRADA_SDK_URL);
+    setPlatformFeePercent(platformSettings.platformFeePercent ?? 20);
+    setListenerEventType(platformSettings.listenerEventType || DEFAULT_ALIRADA_LISTENER_EVENT);
+    setP2pWidgetCode(platformSettings.p2pWidgetCode || DEFAULT_ALIRADA_P2P_WIDGET_CODE);
+    setP2pWidgetToken(platformSettings.p2pWidgetToken || DEFAULT_ALIRADA_P2P_TOKEN);
+    setP2AdminWidgetCode(platformSettings.p2AdminWidgetCode || DEFAULT_ALIRADA_P2ADMIN_WIDGET_CODE);
+    setP2AdminWidgetToken(platformSettings.p2AdminWidgetToken || DEFAULT_ALIRADA_P2ADMIN_TOKEN);
     setPlatformFeeButtonLabel(platformSettings.platformFeeButtonLabel);
     setPlatformFeeAmount(platformSettings.platformFeeAmount);
     setPlatformFeeButtonSnippet(platformSettings.platformFeeButtonSnippet);
@@ -110,9 +152,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
     );
 
+    const unsubTx = onSnapshot(
+      query(collection(db, 'payment_transactions'), where('txId', '>', '')),
+      (snap) => {
+        setTransactions(snap.docs.map((d) => d.data() as PaymentTransaction));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'payment_transactions')
+    );
+
     return () => {
       unsubInvites();
       unsubReports();
+      unsubTx();
     };
   }, [isAdmin]);
 
@@ -194,6 +245,36 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
+  const handleMarkFeeOverdue = async (u: PublicUser) => {
+    const past = Date.now() - 1000;
+    try {
+      await updateDoc(doc(db, 'users_public', u.uid), {
+        feeDueAt: past - 7 * 24 * 60 * 60 * 1000,
+        feeGraceEndsAt: past,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users_public/${u.uid}`);
+    }
+  };
+
+  const handleMarkFeePaid = async (u: PublicUser) => {
+    const owed = Number(u.platformFeeOwed || 0);
+    const paid = Number(u.platformFeePaidTotal || 0);
+    try {
+      await updateDoc(doc(db, 'users_public', u.uid), {
+        platformFeeOwed: 0,
+        platformFeePaidTotal: roundCurrency(paid + owed),
+        feeCycleStartAt: 0,
+        feeDueAt: 0,
+        feeGraceEndsAt: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users_public/${u.uid}`);
+    }
+  };
+
   const handleResolveReport = async (
     report: ModerationReport,
     action: 'hide' | 'dismiss'
@@ -229,12 +310,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     e.preventDefault();
     setSavingSettings(true);
     setSettingsSavedMsg('');
+    const clampedPercent = Math.min(100, Math.max(0, roundCurrency(Number(platformFeePercent) || 0)));
     try {
       await setDoc(doc(db, 'platform_settings', 'alirada_config'), {
         platformAliradaUid: platformAliradaUid.trim().slice(0, 64),
         sdkScriptUrl: sdkScriptUrl.trim().slice(0, 500),
+        platformFeePercent: clampedPercent,
+        p2pWidgetCode: p2pWidgetCode.trim().slice(0, 64),
+        p2pWidgetToken: p2pWidgetToken.trim().slice(0, 4000),
+        p2AdminWidgetCode: p2AdminWidgetCode.trim().slice(0, 64),
+        p2AdminWidgetToken: p2AdminWidgetToken.trim().slice(0, 4000),
+        listenerEventType: listenerEventType.trim().slice(0, 80) || DEFAULT_ALIRADA_LISTENER_EVENT,
         platformFeeButtonLabel: platformFeeButtonLabel.trim().slice(0, 100),
-        platformFeeAmount: platformFeeAmount.trim().slice(0, 40),
+        platformFeeAmount: `${clampedPercent}% Monthly`,
         platformFeeButtonSnippet: platformFeeButtonSnippet.trim().slice(0, 4000),
         platformFeeListenerField: platformFeeListenerField.trim().slice(0, 120),
         userDealingButtonLabel: userDealingButtonLabel.trim().slice(0, 100),
@@ -243,7 +331,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         updatedAt: serverTimestamp(),
         updatedBy: currentUser.uid,
       });
-      setSettingsSavedMsg('Alirada JS SDK Payment buttons & listener fields saved.');
+      setPlatformFeeAmount(`${clampedPercent}% Monthly`);
+      setSettingsSavedMsg(`Saved Alirada widgets & ${clampedPercent}% platform fee rule.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'platform_settings/alirada_config');
     } finally {
@@ -259,56 +348,110 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           Admin Console
         </h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Manage administrators, user participation &amp; block periods, reports, and Alirada JS SDK Payment buttons.
+          Adjust the platform fee percentage, configure Alirada P2P &amp; P2 Admin widgets, manage monthly frozen accounts, administrators, and reports.
         </p>
       </div>
 
-      {/* 1. Alirada Embeddable JS SDK Payment Configuration (2 Separate Buttons + Listener Fields) */}
+      {/* 1. Alirada Fee Percentage & General Widget Config */}
       <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-4">
         <div className="flex items-center gap-2">
           <CreditCard className="w-5 h-5 text-[#B48612] dark:text-[#E2BE53]" />
           <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            Alirada Embeddable JS SDK Payment &amp; Listener Configuration
+            Platform Fee Rate &amp; Alirada General Widgets (P2P + P2 Admin)
           </h3>
         </div>
 
         <form onSubmit={handleSaveAliradaConfig} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                Platform Alirada Receiver UID
+              <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300 flex items-center gap-1">
+                <Percent className="w-3.5 h-3.5 text-[#B48612] dark:text-[#E2BE53]" />
+                Platform Fee % on User Ad Payments
               </span>
               <input
-                value={platformAliradaUid}
-                onChange={(e) => setPlatformAliradaUid(e.target.value)}
-                maxLength={64}
-                placeholder="ALR-PLATFORM-0001"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={platformFeePercent}
+                onChange={(e) => setPlatformFeePercent(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular font-semibold"
               />
             </label>
 
             <label className="block space-y-1">
               <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                Alirada JS SDK Script URL
+                Alirada SDK Script URL
               </span>
               <input
                 type="url"
                 value={sdkScriptUrl}
                 onChange={(e) => setSdkScriptUrl(e.target.value)}
                 maxLength={500}
-                placeholder="https://cdn.alirada.example/sdk.js"
+                placeholder="https://alirada.com/c2p-sdk.js"
                 className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                PostMessage Listener Event
+              </span>
+              <input
+                value={listenerEventType}
+                onChange={(e) => setListenerEventType(e.target.value)}
+                maxLength={80}
+                placeholder="ALIRADA_WIDGET_TRIGGER"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141518] text-sm font-mono-tabular"
               />
             </label>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Button 1: Platform Fee */}
+            {/* Widget 1: Alirada General Widget P2P */}
             <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
               <h4 className="text-xs font-semibold text-[#B48612] dark:text-[#E2BE53]">
-                Button 1 · Platform Fee JS SDK Payment
+                Widget 1 · User-to-User Dealing (P2P)
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  value={p2pWidgetCode}
+                  onChange={(e) => setP2pWidgetCode(e.target.value)}
+                  maxLength={64}
+                  placeholder="GPW-ND0D-6126"
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+                />
+                <input
+                  value={userDealingButtonLabel}
+                  onChange={(e) => setUserDealingButtonLabel(e.target.value)}
+                  maxLength={100}
+                  placeholder="Button Label"
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
+                />
+              </div>
+              <textarea
+                rows={3}
+                value={p2pWidgetToken}
+                onChange={(e) => setP2pWidgetToken(e.target.value)}
+                maxLength={4000}
+                placeholder="data-gwp / previewToken for P2P Widget"
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+              />
+            </div>
+
+            {/* Widget 2: Alirada General Widget P2 Admin */}
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
+              <h4 className="text-xs font-semibold text-[#B48612] dark:text-[#E2BE53]">
+                Widget 2 · Platform Fee Payment (P2 Admin · Owner UID-1)
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  value={p2AdminWidgetCode}
+                  onChange={(e) => setP2AdminWidgetCode(e.target.value)}
+                  maxLength={64}
+                  placeholder="GPW-E9TP-5834"
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
+                />
                 <input
                   value={platformFeeButtonLabel}
                   onChange={(e) => setPlatformFeeButtonLabel(e.target.value)}
@@ -316,56 +459,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   placeholder="Button Label"
                   className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
                 />
-                <input
-                  value={platformFeeAmount}
-                  onChange={(e) => setPlatformFeeAmount(e.target.value)}
-                  maxLength={40}
-                  placeholder="Fee Amount (e.g. $10)"
-                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
-                />
               </div>
-              <input
-                value={platformFeeListenerField}
-                onChange={(e) => setPlatformFeeListenerField(e.target.value)}
-                maxLength={120}
-                placeholder="Listener Field Name (e.g. alirada_platform_fee_tx)"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
-              />
               <textarea
                 rows={3}
-                value={platformFeeButtonSnippet}
-                onChange={(e) => setPlatformFeeButtonSnippet(e.target.value)}
+                value={p2AdminWidgetToken}
+                onChange={(e) => setP2AdminWidgetToken(e.target.value)}
                 maxLength={4000}
-                placeholder="Embeddable Alirada JS SDK Button config / snippet for Platform Fee"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
-              />
-            </div>
-
-            {/* Button 2: User-to-User Dealing */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#141518] p-4 space-y-3">
-              <h4 className="text-xs font-semibold text-[#B48612] dark:text-[#E2BE53]">
-                Button 2 · User-to-User Dealing JS SDK Payment
-              </h4>
-              <input
-                value={userDealingButtonLabel}
-                onChange={(e) => setUserDealingButtonLabel(e.target.value)}
-                maxLength={100}
-                placeholder="Button Label"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs"
-              />
-              <input
-                value={userDealingListenerField}
-                onChange={(e) => setUserDealingListenerField(e.target.value)}
-                maxLength={120}
-                placeholder="Listener Field Name (e.g. alirada_user_dealing_tx)"
-                className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
-              />
-              <textarea
-                rows={3}
-                value={userDealingButtonSnippet}
-                onChange={(e) => setUserDealingButtonSnippet(e.target.value)}
-                maxLength={4000}
-                placeholder="Embeddable Alirada JS SDK Button config / snippet for User Dealing"
+                placeholder="data-gwp / previewToken for P2 Admin Widget"
                 className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#1C1E22] text-xs font-mono-tabular"
               />
             </div>
@@ -385,7 +485,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               disabled={savingSettings}
               className="px-5 py-2 rounded-lg bg-[#D4AF37] hover:bg-[#C59D28] text-[#141518] text-xs font-semibold"
             >
-              {savingSettings ? 'Saving...' : 'Save Alirada Payment Settings'}
+              {savingSettings ? 'Saving...' : 'Save Fee Rate & Alirada Widgets'}
             </button>
           </div>
         </form>
@@ -435,34 +535,69 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
       </section>
 
-      {/* 3. User Participation & Period Blocking */}
+      {/* 3. User Participation, Monthly Fee Status & Period Blocking */}
       <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-4">
         <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
           <Ban className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
-          Users Participation &amp; Block Controls ({users.length})
+          Users Fee Status, Participation &amp; Block Controls ({users.length})
         </h3>
 
         <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {users.map((u) => {
             const isBlocked = u.blockedUntil > Date.now();
+            const feeInfo = getFeeAccountStatus(u);
             return (
               <div key={u.uid} className="py-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                      {u.displayName}{' '}
-                      <span className="font-mono-tabular text-xs text-[#B48612] dark:text-[#E2BE53]">
-                        @{u.uniqueName}
-                      </span>
-                    </p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {isBlocked
-                        ? `Blocked until ${new Date(u.blockedUntil).toLocaleString()}${u.blockReason ? ` · ${u.blockReason}` : ''}`
-                        : 'Active member'}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <UserAvatar avatarUrl={u.avatarUrl} displayName={u.displayName} size="md" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+                        <span>{u.displayName}</span>
+                        <span className="font-mono-tabular text-xs text-[#B48612] dark:text-[#E2BE53]">
+                          @{u.uniqueName}
+                        </span>
+                        {feeInfo.status === 'frozen' && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                            <Lock className="w-3 h-3" />
+                            FROZEN (Unpaid Fee)
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {isBlocked
+                          ? `Blocked until ${new Date(u.blockedUntil).toLocaleString()}${u.blockReason ? ` · ${u.blockReason}` : ''}`
+                          : 'Active member'}
+                        {' · '}
+                        <span className="font-mono-tabular">
+                          Ad Rev: ${Number(u.adRevenueReceivedTotal || 0).toFixed(2)} · Fee Owed: ${feeInfo.owed.toFixed(2)} · Paid: ${Number(u.platformFeePaidTotal || 0).toFixed(2)}
+                        </span>
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {feeInfo.owed > 0 && feeInfo.status !== 'frozen' && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkFeeOverdue(u)}
+                        className="px-3 py-1.5 rounded-lg border border-amber-500/60 text-amber-700 dark:text-amber-300 text-xs font-medium"
+                        title="Expire 7-day grace period to freeze account until fee is paid"
+                      >
+                        Freeze Overdue Fee
+                      </button>
+                    )}
+
+                    {feeInfo.owed > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkFeePaid(u)}
+                        className="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-emerald-700 dark:text-emerald-400 text-xs font-medium"
+                      >
+                        Mark Fee Paid
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => handleTogglePermission(u, 'canPostContent')}
@@ -540,7 +675,39 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
       </section>
 
-      {/* 4. Reports Queue */}
+      {/* 4. Recorded Alirada Payment Transactions */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-4">
+        <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+          <Receipt className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />
+          Recorded Alirada Transactions ({transactions.length})
+        </h3>
+        {transactions.length === 0 ? (
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            No Alirada widget trigger transactions recorded yet.
+          </p>
+        ) : (
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            {transactions.slice(0, 20).map((tx) => (
+              <div key={tx.txId} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-mono-tabular font-semibold text-zinc-900 dark:text-zinc-100">
+                    {tx.txId} · {tx.mode === 'p2admin' ? 'P2 Admin Fee' : 'P2P User Payment'} ({tx.widgetCode})
+                  </p>
+                  <p className="text-zinc-500 dark:text-zinc-400 font-mono-tabular truncate">
+                    @{tx.payerUniqueName} ({tx.clientUid || 'client'} &rarr; {tx.targetUid || 'UID-1'})
+                    {tx.clientInfoNote ? ` · ${tx.clientInfoNote}` : ''}
+                  </p>
+                </div>
+                <span className="font-mono-tabular font-semibold text-[#B48612] dark:text-[#E2BE53]">
+                  ${Number(tx.amount || 0).toFixed(2)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Reports Queue */}
       <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1E22] p-6 space-y-4">
         <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
           <Flag className="w-4 h-4 text-[#B48612] dark:text-[#E2BE53]" />

@@ -12,10 +12,12 @@ import type {
   PlatformSettings,
   PublicUser,
 } from '../types';
+import { isAccountFrozen } from '../utils/media';
 import { DeviceMediaFrame } from './DeviceMediaFrame';
 import { AdsCardSlider } from './AdsCardSlider';
 import { InteractAndResponsePanel } from './InteractAndResponsePanel';
 import { CommentsSection } from './CommentsSection';
+import { UserAvatar } from './UserAvatar';
 
 interface ContentCardProps {
   content: ContentItem;
@@ -65,6 +67,7 @@ export const ContentCard: React.FC<ContentCardProps> = ({
       return;
     }
     if (currentUser.blockedUntil && currentUser.blockedUntil > Date.now()) return;
+    if (isAccountFrozen(currentUser)) return;
 
     const voteId = `${content.id}_${currentUser.uid}`;
     const batch = writeBatch(db);
@@ -116,9 +119,16 @@ export const ContentCard: React.FC<ContentCardProps> = ({
             <button
               type="button"
               onClick={() => onNavigateProfile(content.creatorUid)}
-              className="font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
+              className="inline-flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#B48612] dark:hover:text-[#E2BE53]"
             >
-              {content.creatorDisplayName} (@{content.creatorUniqueName})
+              <UserAvatar
+                avatarUrl={creatorProfile?.avatarUrl}
+                displayName={content.creatorDisplayName}
+                size="xs"
+              />
+              <span>
+                {content.creatorDisplayName} (@{content.creatorUniqueName})
+              </span>
             </button>
             <span aria-hidden="true">·</span>
             <span className="capitalize">{content.sourceType.replace('_', ' ')}</span>
@@ -219,6 +229,9 @@ export const ContentCard: React.FC<ContentCardProps> = ({
       {/* Ads Card directly between Video and Interact & Response */}
       <AdsCardSlider
         contentId={content.id}
+        contentCreatorUid={content.creatorUid}
+        contentCreatorUniqueName={content.creatorUniqueName}
+        creatorProfile={creatorProfile}
         ads={ads}
         currentUser={currentUser}
         platformSettings={platformSettings}
