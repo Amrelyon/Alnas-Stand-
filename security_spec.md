@@ -12,7 +12,7 @@
 
 ## 2. "Dirty Dozen" Adversarial Payloads
 1. **Shadow Admin Escalation**: Creating `/admins/{uid}` or `/admin_invites/{email}` as non-admin user -> `PERMISSION_DENIED`.
-2. **Email Spoof Without Verification**: Accessing admin rules with `email: "amrelyon@gmail.com"` and `email_verified: false` -> `PERMISSION_DENIED`.
+2. **Email Spoof Without Verification**: Accessing admin rules with `email: "admin@example.com"` and `email_verified: false` -> `PERMISSION_DENIED`.
 3. **PII Cross-Read**: Reading `/users_private/{otherUid}` as an authenticated non-admin user -> `PERMISSION_DENIED`.
 4. **Self-Unblock / Permission Tampering**: Updating `users_public/{uid}` with `affectedKeys: ['blockedUntil', 'canPostAds']` as the profile owner -> `PERMISSION_DENIED`.
 5. **Orphaned Ad Creation**: Creating `/ads/{adId}` with a non-existent `contentId` -> `PERMISSION_DENIED`.

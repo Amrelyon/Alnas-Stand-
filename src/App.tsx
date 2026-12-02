@@ -32,9 +32,9 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   handleFirestoreError,
+  isBootstrappedAdminEmail,
   OperationType,
   signInWithGoogle,
   signOutUser,
@@ -159,7 +159,7 @@ function AlnasStandApp() {
           const verified = Boolean(user.emailVerified);
 
           // Check Admin status
-          if (verified && email === BOOTSTRAPPED_ADMIN_EMAIL) {
+          if (verified && email && (await isBootstrappedAdminEmail(email))) {
             setIsAdmin(true);
           } else if (verified && email) {
             const [adminSnap, inviteSnap] = await Promise.all([

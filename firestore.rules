@@ -43,7 +43,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerified() && (
-        request.auth.token.email == 'amrelyon@gmail.com' ||
+        (request.auth.token.email != null &&
+          hashing.sha256(request.auth.token.email.lower()).toHexString().lower() == '8769544e27bb0673a21670ab2557940542038de2cfb9ed297f1f1b560a102e37') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (request.auth.token.email != null && exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)))
       );
