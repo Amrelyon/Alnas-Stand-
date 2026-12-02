@@ -1,0 +1,6 @@
+{
+  "name": "Alnas Stand",
+  "description": "Alnas Stand — Media Sharing Platform for cloud videos, YouTube, device-linked media, interactive responses, ads, and creator certifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

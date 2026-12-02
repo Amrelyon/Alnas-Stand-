@@ -1,0 +1,442 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Public creator and member profile on Alnas Stand without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uniqueName": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "avatarUrl": { "type": "string", "maxLength": 1000 },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "publicContact": { "type": "string", "maxLength": 200 },
+        "paymentLink": { "type": "string", "maxLength": 500 },
+        "aliradaUid": { "type": "string", "maxLength": 64 },
+        "channelInteractionsCount": { "type": "number" },
+        "canPostContent": { "type": "boolean" },
+        "canPostAds": { "type": "boolean" },
+        "blockedUntil": { "type": "number" },
+        "blockReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "uniqueName",
+        "displayName",
+        "bio",
+        "avatarUrl",
+        "country",
+        "city",
+        "publicContact",
+        "paymentLink",
+        "aliradaUid",
+        "channelInteractionsCount",
+        "canPostContent",
+        "canPostAds",
+        "blockedUntil",
+        "blockReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Isolated PII record accessible only to the owning user and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 50 },
+        "address": { "type": "string", "maxLength": 250 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "address", "updatedAt"]
+    },
+    "UniqueNameReservation": {
+      "title": "UniqueNameReservation",
+      "description": "Claims a globally unique @name handle for tagging.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uniqueName": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "uniqueName", "displayName", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Active admin UID record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "addedBy", "createdAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Email-based admin authorization granted by an existing admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "addedByEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedByUid", "addedByEmail", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Admin-managed Alirada JS SDK payment buttons and listener configuration.",
+      "type": "object",
+      "properties": {
+        "platformAliradaUid": { "type": "string", "maxLength": 64 },
+        "sdkScriptUrl": { "type": "string", "maxLength": 500 },
+        "platformFeeButtonLabel": { "type": "string", "maxLength": 100 },
+        "platformFeeAmount": { "type": "string", "maxLength": 40 },
+        "platformFeeButtonSnippet": { "type": "string", "maxLength": 4000 },
+        "platformFeeListenerField": { "type": "string", "maxLength": 120 },
+        "userDealingButtonLabel": { "type": "string", "maxLength": 100 },
+        "userDealingButtonSnippet": { "type": "string", "maxLength": 4000 },
+        "userDealingListenerField": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "platformAliradaUid",
+        "sdkScriptUrl",
+        "platformFeeButtonLabel",
+        "platformFeeAmount",
+        "platformFeeButtonSnippet",
+        "platformFeeListenerField",
+        "userDealingButtonLabel",
+        "userDealingButtonSnippet",
+        "userDealingListenerField",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "ContentItem": {
+      "title": "ContentItem",
+      "description": "Media item published on Alnas Stand (YouTube, YouTube Short, Cloud Video, or Device-Linked file).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creatorUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "creatorDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sourceType": { "type": "string", "enum": ["youtube", "youtube_short", "cloud_video", "device_file"] },
+        "category": { "type": "string", "enum": ["Educational", "Governance", "Entertainment", "Business", "Social"] },
+        "mediaKind": { "type": "string", "enum": ["video", "image", "document", "other"] },
+        "mediaUrl": { "type": "string", "maxLength": 1000 },
+        "deviceFileName": { "type": "string", "maxLength": 240 },
+        "deviceFileMime": { "type": "string", "maxLength": 120 },
+        "deviceFileSize": { "type": "number" },
+        "quizQuestion": { "type": "string", "maxLength": 300 },
+        "quizOptions": { "type": "array" },
+        "quizCorrectIndex": { "type": "number" },
+        "likesCount": { "type": "number" },
+        "dislikesCount": { "type": "number" },
+        "interactionsCount": { "type": "number" },
+        "responsesCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "hidden_by_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "creatorUid",
+        "creatorUniqueName",
+        "creatorDisplayName",
+        "title",
+        "description",
+        "sourceType",
+        "category",
+        "mediaKind",
+        "mediaUrl",
+        "deviceFileName",
+        "deviceFileMime",
+        "deviceFileSize",
+        "quizQuestion",
+        "quizOptions",
+        "quizCorrectIndex",
+        "likesCount",
+        "dislikesCount",
+        "interactionsCount",
+        "responsesCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContentVote": {
+      "title": "ContentVote",
+      "description": "Changeable like or dislike per user on a content item.",
+      "type": "object",
+      "properties": {
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "value": { "type": "string", "enum": ["like", "dislike"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contentId", "uid", "value", "updatedAt"]
+    },
+    "AdCardItem": {
+      "title": "AdCardItem",
+      "description": "User-submitted ad slide attached to a content item with payment invoice and decency attestation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "advertiserUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "advertiserUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "linkUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["image", "video", "device_file"] },
+        "mediaUrl": { "type": "string", "maxLength": 1000 },
+        "deviceFileName": { "type": "string", "maxLength": 240 },
+        "deviceFileMime": { "type": "string", "maxLength": 120 },
+        "paymentLink": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "paymentInfo": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "invoiceDetails": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "aliradaSenderUid": { "type": "string", "maxLength": 64 },
+        "aliradaReceiverUid": { "type": "string", "maxLength": 64 },
+        "aliradaListenerEvent": { "type": "string", "maxLength": 500 },
+        "decencyConfirmed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "hidden_by_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "contentId",
+        "advertiserUid",
+        "advertiserUniqueName",
+        "title",
+        "linkUrl",
+        "mediaType",
+        "mediaUrl",
+        "deviceFileName",
+        "deviceFileMime",
+        "paymentLink",
+        "paymentInfo",
+        "invoiceDetails",
+        "aliradaSenderUid",
+        "aliradaReceiverUid",
+        "aliradaListenerEvent",
+        "decencyConfirmed",
+        "status",
+        "createdAt"
+      ]
+    },
+    "CommentItem": {
+      "title": "CommentItem",
+      "description": "Comment or creator reply with @uniqueName tags and agree/disagree counts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "taggedUniqueNames": { "type": "array" },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "isCreatorReply": { "type": "boolean" },
+        "agreesCount": { "type": "number" },
+        "disagreesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "contentId",
+        "authorUid",
+        "authorUniqueName",
+        "authorDisplayName",
+        "text",
+        "taggedUniqueNames",
+        "parentCommentId",
+        "isCreatorReply",
+        "agreesCount",
+        "disagreesCount",
+        "createdAt"
+      ]
+    },
+    "CommentStance": {
+      "title": "CommentStance",
+      "description": "Changeable agree or disagree stance per user on a comment or reply.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stance": { "type": "string", "enum": ["agree", "disagree"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "uid", "stance", "updatedAt"]
+    },
+    "InteractionRecord": {
+      "title": "InteractionRecord",
+      "description": "Recorded user interaction/response on a content item with creator evaluation, reward, and certificate.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contentTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "responderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "responderUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "responderDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["quiz", "comment", "respond_video", "rating", "payment", "location", "site", "document"] },
+        "summaryText": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "ratingValue": { "type": "number" },
+        "quizAnswerIndex": { "type": "number" },
+        "quizIsCorrect": { "type": "boolean" },
+        "mediaUrl": { "type": "string", "maxLength": 1000 },
+        "deviceFileName": { "type": "string", "maxLength": 240 },
+        "deviceFileMime": { "type": "string", "maxLength": 120 },
+        "locationText": { "type": "string", "maxLength": 200 },
+        "paymentMethod": { "type": "string", "enum": ["none", "link", "alirada_dealing", "alirada_platform"] },
+        "paymentAmount": { "type": "string", "maxLength": 50 },
+        "aliradaSenderUid": { "type": "string", "maxLength": 64 },
+        "aliradaReceiverUid": { "type": "string", "maxLength": 64 },
+        "aliradaListenerEvent": { "type": "string", "maxLength": 500 },
+        "outlinedByCreator": { "type": "boolean" },
+        "evaluationText": { "type": "string", "maxLength": 800 },
+        "evaluationScore": { "type": "string", "maxLength": 50 },
+        "rewardText": { "type": "string", "maxLength": 200 },
+        "certificateIssued": { "type": "boolean" },
+        "certificateCode": { "type": "string", "maxLength": 80 },
+        "certificateTitle": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "evaluatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "contentId",
+        "contentTitle",
+        "creatorUid",
+        "responderUid",
+        "responderUniqueName",
+        "responderDisplayName",
+        "kind",
+        "summaryText",
+        "ratingValue",
+        "quizAnswerIndex",
+        "quizIsCorrect",
+        "mediaUrl",
+        "deviceFileName",
+        "deviceFileMime",
+        "locationText",
+        "paymentMethod",
+        "paymentAmount",
+        "aliradaSenderUid",
+        "aliradaReceiverUid",
+        "aliradaListenerEvent",
+        "outlinedByCreator",
+        "evaluationText",
+        "evaluationScore",
+        "rewardText",
+        "certificateIssued",
+        "certificateCode",
+        "certificateTitle",
+        "createdAt",
+        "evaluatedAt"
+      ]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User report against content or ad for admin moderation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["content", "ad"] },
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adId": { "type": "string", "maxLength": 128 },
+        "targetTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUniqueName": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved_hidden", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "targetType",
+        "contentId",
+        "adId",
+        "targetTitle",
+        "reporterUid",
+        "reporterUniqueName",
+        "reason",
+        "status",
+        "adminNote",
+        "createdAt",
+        "resolvedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Public user profiles and creator channel metadata."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Private PII contact data isolated per user."
+    },
+    "/unique_names/{uniqueName}": {
+      "schema": { "$ref": "#/entities/UniqueNameReservation" },
+      "description": "Globally unique handle reservations for @tagging."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Verified admin records."
+    },
+    "/admin_invites/{email}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Admin invitations by email address."
+    },
+    "/platform_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Admin-managed Alirada JS SDK Payment buttons and listener settings."
+    },
+    "/contents/{contentId}": {
+      "schema": { "$ref": "#/entities/ContentItem" },
+      "description": "Published media content items."
+    },
+    "/content_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/ContentVote" },
+      "description": "Per-user changeable like/dislike votes."
+    },
+    "/ads/{adId}": {
+      "schema": { "$ref": "#/entities/AdCardItem" },
+      "description": "Ad card slides attached to content items."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommentItem" },
+      "description": "Comments and creator replies with @tags."
+    },
+    "/comment_stances/{stanceId}": {
+      "schema": { "$ref": "#/entities/CommentStance" },
+      "description": "Per-user changeable agree/disagree stances on comments and replies."
+    },
+    "/interactions/{interactionId}": {
+      "schema": { "$ref": "#/entities/InteractionRecord" },
+      "description": "Recorded interactions, creator evaluations, rewards, and printable certificates."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Reports of content or ads queued for admin review."
+    }
+  }
+}
